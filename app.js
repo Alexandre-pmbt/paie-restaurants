@@ -14,12 +14,12 @@ function defaultMois() { const d = new Date(); d.setDate(1); d.setMonth(d.getMon
 S.mois = store.get("paie.mois") || defaultMois();
 $("#selMois").value = S.mois;
 
-const TABS_ADMIN = [["rentab", "Rentabilité"], ["caisse", "Caisse & factures"], ["dettes", "Dettes fournisseurs"], ["stock", "Stock"], ["archives", "Archives comptables"], ["planning", "Planning"], ["saisie", "Saisie du mois"], ["bulletins", "Bulletins"], ["contrats", "Contrats"], ["cafat", "CAFAT"], ["salaries", "Salariés"], ["societe", "Société"], ["equipe", "Équipe"]];
-const TABS_RESP = [["planning", "Planning"], ["saisie", "Saisie du mois"], ["caisse", "Caisse & factures"], ["dettes", "Dettes fournisseurs"], ["stock", "Stock"], ["archives", "Archives comptables"]];
+const TABS_ADMIN = [["rentab", "Rentabilité"], ["caisse", "Caisse & factures"], ["dettes", "Dettes fournisseurs"], ["stock", "Stock"], ["bons", "Bons cadeaux"], ["archives", "Archives comptables"], ["planning", "Planning"], ["saisie", "Saisie du mois"], ["bulletins", "Bulletins"], ["contrats", "Contrats"], ["cafat", "CAFAT"], ["salaries", "Salariés"], ["societe", "Société"], ["equipe", "Équipe"]];
+const TABS_RESP = [["planning", "Planning"], ["saisie", "Saisie du mois"], ["caisse", "Caisse & factures"], ["bons", "Bons cadeaux"], ["dettes", "Dettes fournisseurs"], ["stock", "Stock"], ["archives", "Archives comptables"]];
 function renderTabs() {
   let tabs = S.admin ? TABS_ADMIN : TABS_RESP;
   const sd = typeof socDoc === "function" ? socDoc() : null;
-  if (sd && sd.horsPaie) { tabs = tabs.filter(([k]) => ["rentab", "caisse", "dettes", "stock", "archives", "societe", "equipe"].includes(k)); if (!tabs.some(([k]) => k === S.tab)) S.tab = tabs[0][0]; }
+  if (sd && sd.horsPaie) { tabs = tabs.filter(([k]) => ["rentab", "caisse", "dettes", "stock", "bons", "archives", "societe", "equipe"].includes(k)); if (!tabs.some(([k]) => k === S.tab)) S.tab = tabs[0][0]; }
   $("#tabs").innerHTML = tabs.map(([k, l]) => `<button role="tab" data-tab="${k}" aria-selected="${S.tab === k}">${l}</button>`).join("");
   $("#tabs").onclick = (e) => { const b = e.target.closest("[data-tab]"); if (!b) return; S.tab = b.dataset.tab; S.confirm = null; S.cfData = {}; S.cloCache = {}; S.gest = { caisse: {}, charges: {}, charge: {} }; S.arch = null; S.stk = null; S.facEdit = null; if (S.dt) S.dt.data = null; render(); renderTabs(); };
 }
@@ -72,7 +72,7 @@ function resultats() {
 
 /* ---------- Vues ---------- */
 /* ---- Charte graphique du restaurant sélectionné ---- */
-const MARQUES = { chamas: { logo: "logos/chamas.png" }, columbus: { logo: "logos/columbus.jpg" }, pizza: { logo: "logos/pizza.png" } };
+const MARQUES = { chamas: { logo: "logos/chamas.png" }, columbus: { logo: "logos/columbus.jpg" }, pizza: { logo: "logos/pizza.png" }, buffalo: { logo: "logos/buffalo-240.png" } };
 function marqueDe(soc) {
   if (!soc) return null;
   if (soc.marque && MARQUES[soc.marque]) return soc.marque;
@@ -80,9 +80,10 @@ function marqueDe(soc) {
   if (/sndrr|pallas|chamas/.test(t)) return "chamas";
   if (/tabby|columbus/.test(t)) return "columbus";
   if (/pizza|planche/.test(t)) return "pizza";
+  if (/buffalo/.test(t)) return "buffalo";
   return null;
 }
-const ENSEIGNES = { SNDRR: "Chamas Tacos Nouméa", PALLAS: "Chamas Tacos Dumbéa", TABBY: "Columbus Café", PIZZA: "La Planche à Pizza" };
+const ENSEIGNES = { SNDRR: "Chamas Tacos Nouméa", PALLAS: "Chamas Tacos Dumbéa", TABBY: "Columbus Café", PIZZA: "La Planche à Pizza", BUFFALO: "Buffalo Sports Bar" };
 function appliquerMarque() {
   const soc = S.profil ? socDoc() : null, m = marqueDe(soc), html = document.documentElement;
   if (m) html.dataset.marque = m; else delete html.dataset.marque;
@@ -158,6 +159,7 @@ function renderVue() {
   if (S.tab === "dettes") return renderDettes(v);
   if (S.tab === "caisse") return renderCaisse(v);
   if (S.tab === "stock") return renderStock(v);
+  if (S.tab === "bons") return renderBons(v);
   if (S.tab === "archives") return renderArchivesCompta(v);
   if (!S.admin) return renderSaisie(v);
   if (S.tab === "bulletins") return renderBulletins(v);
@@ -2714,6 +2716,193 @@ function ouvrirRegles(soc, eq) {
       try { await sauverRegles(soc, R); dlg.remove(); toast("Règles du planning enregistrées."); render(); } catch (e) { toast("Enregistrement impossible : " + (e.message || e)); } };
   };
   document.body.appendChild(dlg); dessiner();
+}
+
+/* ---------- Bons cadeaux : édition des PDF d'impression par enseigne + suivi (vente, décaissement, solde, expiration) ---------- */
+const C128 = ["212222","222122","222221","121223","121322","131222","122213","122312","132212","221213","221312","231212","112232","122132","122231","113222","123122","123221","223211","221132","221231","213212","223112","312131","311222","321122","321221","312212","322112","322211","212123","212321","232121","111323","131123","131321","112313","132113","132311","211313","231113","231311","112133","112331","132131","113123","113321","133121","313121","211331","231131","213113","213311","213131","311123","311321","331121","312113","312311","332111","314111","221411","431111","111224","111422","121124","121421","141122","141221","112214","112412","122114","122411","142112","142211","241211","221114","413111","241112","134111","111242","121142","121241","114212","124112","124211","411212","421112","421211","212141","214121","412121","111143","111341","131141","114113","114311","411113","411311","113141","114131","311141","411131","211412","211214","211232","2331112"];
+function code128(txt) { const codes = [104]; for (const ch of txt) codes.push(ch.charCodeAt(0) - 32); let sum = 104; codes.slice(1).forEach((c, i) => (sum += c * (i + 1))); codes.push(sum % 103, 106);
+  return codes.map((c) => C128[c]).join(""); }
+function dessinerCodeBarre(ctx, txt, x, y, w, h) { const motif = code128(txt), mods = [...motif].reduce((a, d) => a + Number(d), 0) + 20, m = w / mods; let cx = x + 10 * m;
+  [...motif].forEach((d, i) => { const l = Number(d) * m; if (i % 2 === 0) ctx.fillRect(cx, y, l, h); cx += l; }); }
+const PREFIXE_BON = { SNDRR: "CHAMASNOU", PALLAS: "CHAMASDUM", TABBY: "COLUMBUS", PIZZA: "PIZZA", BUFFALO: "BUFFALO" };
+const prefixeBon = (soc) => PREFIXE_BON[soc.id] || String(soc.id).toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 9);
+const STYLES_BON = {
+  buffalo: { fond: "bons/buffalo-fond.jpg", texte: "#f3ead8", accent: "#c8362f", titre: '"Bebas Neue"', corps: '"Oswald"', logo: "logos/buffalo.png", carteFond: "#1d1b19", lignes: "rgba(243,234,216,.75)" },
+  chamas: { couleur: "#1d1d1b", bande: "#f2c230", texte: "#ffffff", accent: "#f2c230", titre: '"Archivo Black"', corps: '"Oswald"', logo: "logos/chamas.png", lignes: "rgba(255,255,255,.7)", majuscules: true },
+  columbus: { couleur: "#f6ab00", bande: "#2b2d3a", texte: "#2b2d3a", accent: "#2b2d3a", titre: '"Bree Serif"', corps: '"Instrument Sans"', logo: "logos/columbus.jpg", lignes: "rgba(43,45,58,.7)", logoCadre: true },
+  pizza: { couleur: "#ffffff", bande: "#111111", texte: "#111111", accent: "#111111", titre: '"Kaushan Script"', corps: '"Instrument Sans"', logo: "logos/pizza.png", lignes: "rgba(17,17,17,.6)" },
+  defaut: { couleur: "#0b6e78", bande: "#ffffff", texte: "#ffffff", accent: "#ffffff", titre: '"Archivo Black"', corps: '"Instrument Sans"', logo: "", lignes: "rgba(255,255,255,.7)" },
+};
+const chargerImage = (src) => new Promise((ok, ko) => { if (!src) return ok(null); const i = new Image(); i.onload = () => ok(i); i.onerror = () => ko(new Error("Image introuvable : " + src)); i.src = src; });
+const nomEnseigneBon = (soc) => soc.enseigne || ENSEIGNES[soc.id] || soc.nom;
+function conditionsBon(soc, mois) {
+  return `Ce bon est un moyen de paiement. En cas de perte ou de vol, il ne sera ni remplacé ni remboursé. Une fois activé, il peut être utilisé chez ${nomEnseigneBon(soc)} en Nouvelle-Calédonie. Il ne peut être échangé contre des espèces et aucune monnaie ne sera rendue si le montant des achats est inférieur à sa valeur. La valeur restante pourra être utilisée en une ou plusieurs fois lors d'achats futurs. Ce bon est valable ${mois % 12 === 0 ? (mois / 12 === 1 ? "1 an" : mois / 12 + " ans") : mois + " mois"} à compter de son activation ; toute valeur résiduelle sera définitivement perdue après la date d'expiration.`;
+}
+/* Mise en page à 300 dpi : 216 × 106 mm (210 × 100 mm + 3 mm de fond perdu) */
+const PXMM = 11.811, BW = Math.round(216 * PXMM), BH = Math.round(106 * PXMM);
+function ligneTexte(ctx, txt, x, y, maxW, lh) { const mots = txt.split(" "); let l = "", n = 0; mots.forEach((m) => { const t = l ? l + " " + m : m; if (ctx.measureText(t).width > maxW && l) { ctx.fillText(l, x, y + n * lh); n++; l = m; } else l = t; }); if (l) ctx.fillText(l, x, y + n * lh); return n + 1; }
+async function dessinerBon(soc, st, imgs, opt, numero) {
+  const cv = document.createElement("canvas"); cv.width = BW; cv.height = BH; const c = cv.getContext("2d"), mm = (v) => v * PXMM, X = (v) => mm(v + 3), Y = (v) => mm(v + 3);
+  if (imgs.fond) c.drawImage(imgs.fond, 0, 0, BW, BH); else { c.fillStyle = st.couleur; c.fillRect(0, 0, BW, BH);
+    if (numero !== null) { c.fillStyle = st.bande; c.fillRect(0, 0, mm(8), BH); c.fillRect(mm(10), 0, mm(1), BH); } }
+  if (numero === null) { /* verso */
+    if (imgs.logo) { const h = mm(62), w = h * imgs.logo.width / imgs.logo.height; if (st.logoCadre) { c.fillStyle = "#fff"; } c.drawImage(imgs.logo, (BW - w) / 2, (BH - h) / 2, w, h); }
+    else { c.fillStyle = st.texte; c.font = `${mm(14)}px ${st.titre}`; c.textAlign = "center"; c.fillText(nomEnseigneBon(soc), BW / 2, BH / 2); }
+    return cv; }
+  c.textAlign = "left"; c.textBaseline = "alphabetic"; c.fillStyle = st.texte;
+  const titre = st.majuscules || st.titre.includes("Bebas") ? "BON CADEAU" : "Bon cadeau"; let tz = mm(st.titre.includes("Kaushan") ? 17 : st.titre.includes("Bebas") ? 22 : 15);
+  c.font = `${tz}px ${st.titre}`; const tw = c.measureText(titre).width; if (tw > mm(118)) { tz *= mm(118) / tw; c.font = `${tz}px ${st.titre}`; } c.fillText(titre, X(14), Y(24));
+  c.font = `italic ${mm(3.2)}px ${st.corps}`; c.fillStyle = st.accent === st.texte ? st.texte : st.accent; c.fillText(opt.slogan.toUpperCase(), X(14.5), Y(31.5));
+  const champs = [["OFFERT À", ""], ["DE LA PART DE", ""], ["MONTANT", opt.montant ? F(opt.montant) : "", "F"], ["VALABLE JUSQU'AU", opt.validite ? frDate(opt.validite) : ""]];
+  champs.forEach(([lib, val, suf], i) => { const y = Y(42 + i * 9); c.fillStyle = st.texte; c.font = `${mm(st.titre.includes("Bebas") ? 5.6 : 4.2)}px ${st.titre.includes("Bebas") ? st.titre : st.corps}`; if (!st.titre.includes("Bebas")) c.font = `600 ${mm(4)}px ${st.corps}`;
+    c.fillText(lib, X(14), y); const x0 = X(14) + c.measureText(lib).width + mm(2), x1 = X(suf ? 117 : 120);
+    c.strokeStyle = st.lignes; c.setLineDash([mm(0.5), mm(0.9)]); c.lineWidth = mm(0.3); c.beginPath(); c.moveTo(x0, y); c.lineTo(x1, y); c.stroke(); c.setLineDash([]);
+    if (val) { c.font = `600 ${mm(4.6)}px ${st.corps}`; c.fillText(val, x0 + mm(3), y - mm(0.8)); }
+    if (suf) { c.font = `600 ${mm(4.6)}px ${st.corps}`; c.fillText(suf, X(119), y); } });
+  c.fillStyle = st.accent; c.font = `600 ${mm(2.3)}px ${st.corps}`; c.fillText("CONDITIONS DE VENTE", X(14), Y(82));
+  c.fillStyle = st.texte; c.globalAlpha = 0.85; c.font = `${mm(1.75)}px ${st.corps}`; ligneTexte(c, conditionsBon(soc, opt.mois), X(14), Y(85.3), mm(132), mm(2.3)); c.globalAlpha = 1;
+  if (imgs.logo) { const box = st.logoCadre ? mm(36) : mm(44), w0 = imgs.logo.width, h0 = imgs.logo.height, k = Math.min(box / w0, box / h0), w = w0 * k, h = h0 * k, cx = X(172) - w / 2, cy = Y(10);
+    if (st.logoCadre) { c.save(); c.beginPath(); c.roundRect ? c.roundRect(cx - mm(1.5), cy - mm(1.5), w + mm(3), h + mm(3), mm(3)) : c.rect(cx, cy, w, h); c.clip(); c.drawImage(imgs.logo, cx, cy, w, h); c.restore(); } else c.drawImage(imgs.logo, cx, cy, w, h); }
+  c.fillStyle = "#ffffff"; const bx = X(146), by = Y(66), bw = mm(52), bh = mm(22); c.fillRect(bx, by, bw, bh);
+  c.fillStyle = "#111"; dessinerCodeBarre(c, numero, bx + mm(2), by + mm(2), bw - mm(4), mm(12)); c.font = `600 ${mm(2.8)}px "JetBrains Mono", monospace`; c.textAlign = "center"; c.fillText(numero.split("").join(" ").replace(/ /g, " "), bx + bw / 2, by + mm(18.5));
+  return cv;
+}
+async function genererPDFBons(soc, numeros, opt) {
+  const st = STYLES_BON[marqueDe(soc)] || STYLES_BON.defaut;
+  await Promise.all(['22px "Bebas Neue"', '22px "Oswald"', '600 22px "Oswald"', 'italic 22px "Oswald"', '22px "Archivo Black"', '22px "Bree Serif"', '22px "Kaushan Script"', '600 22px "Instrument Sans"', '600 22px "JetBrains Mono"'].map((f) => document.fonts.load(f).catch(() => null)));
+  const imgs = { fond: st.fond ? await chargerImage(st.fond) : null, logo: st.logo ? await chargerImage(st.logo).catch(() => null) : null };
+  const { jsPDF } = window.jspdf, PW = 230, PH = 120, ox = 7, oy = 7;
+  const repere = (doc, txt) => { doc.setDrawColor(0); doc.setLineWidth(0.15); const tx = [ox + 3, ox + 213], ty = [oy + 3, oy + 103];
+    tx.forEach((x) => ty.forEach((y) => { const dx = x < PW / 2 ? -1 : 1, dy = y < PH / 2 ? -1 : 1; doc.line(x, y + dy * 4, x, y + dy * 7.5); doc.line(x + dx * 4, y, x + dx * 7.5, y); }));
+    doc.setFontSize(6); doc.setTextColor(90); doc.text(txt, ox, PH - 2.5); };
+  const doc = new jsPDF({ unit: "mm", format: [PW, PH], orientation: "landscape" });
+  for (let i = 0; i < numeros.length; i++) { if (i) doc.addPage([PW, PH], "landscape");
+    const cv = await dessinerBon(soc, st, imgs, opt, numeros[i]); doc.addImage(cv.toDataURL("image/jpeg", 0.9), "JPEG", ox, oy, 216, 106);
+    repere(doc, `Bon cadeau ${nomEnseigneBon(soc)} ${String(i + 1).padStart(2, "0")}/${numeros.length} – RECTO – ${numeros[i]} – format fini 210 × 100 mm – fond perdu 3 mm`);
+    if (i % 5 === 4) await new Promise((r) => setTimeout(r, 0)); }
+  const v = new jsPDF({ unit: "mm", format: [PW, PH], orientation: "landscape" }); const cvv = await dessinerBon(soc, st, imgs, opt, null);
+  v.addImage(cvv.toDataURL("image/jpeg", 0.9), "JPEG", ox, oy, 216, 106); repere(v, `Bon cadeau ${nomEnseigneBon(soc)} – VERSO (commun aux ${numeros.length} bons) – format fini 210 × 100 mm – fond perdu 3 mm`);
+  const base = `Bons_cadeaux_${nomEnseigneBon(soc).replace(/[^A-Za-z0-9]+/g, "_")}`;
+  doc.save(`${base}_RECTO_${numeros[0]}-${numeros[numeros.length - 1]}.pdf`); setTimeout(() => v.save(`${base}_VERSO.pdf`), 600);
+}
+/* Données : caisse/SOC_bons = { societe, prochain, bons: [{ n, serie, emisLe, montant, validite, statut, vente, expire, utilisations }] } */
+S.bc = null;
+function etatBon(b) {
+  if (b.statut === "annule") return { k: "annule", t: "Annulé", cls: "" };
+  if (!b.vente) return { k: "stock", t: "En stock (non vendu)", cls: "info" };
+  const uti = (b.utilisations || []).reduce((a, u) => a + num(u.montant), 0), reste = Math.max(0, num(b.vente.montant) - uti);
+  if (reste <= 0) return { k: "utilise", t: "Utilisé", cls: "ok", reste: 0, uti };
+  if (b.expire && b.expire < jourLocal()) return { k: "expire", t: "Expiré", cls: "bad", reste, uti };
+  return { k: "actif", t: uti ? "Utilisé en partie" : "Actif", cls: "warn", reste, uti };
+}
+async function lireBons(socId, frais) {
+  if (!frais && S.bc && S.bc.soc === socId && S.bc.data) return S.bc.data;
+  const d = await S.db.doc(`caisse/${socId}_bons`).get(); const data = d.exists ? d.data() : { societe: socId, prochain: 1, bons: [] };
+  data.bons = data.bons || []; S.bc = { ...(S.bc || {}), soc: socId, data }; return data;
+}
+async function majBons(socId, fn) { const data = await lireBons(socId, true); fn(data); data.majLe = new Date().toISOString(); data.majPar = (S.profil && S.profil.nom) || "";
+  await S.db.doc(`caisse/${socId}_bons`).set({ ...data, societe: socId }); S.bc = { ...(S.bc || {}), soc: socId, data }; return data; }
+function renderBons(v) {
+  const soc = socDoc(); if (!soc) { v.innerHTML = '<div class="panel empty">Sélectionnez une société.</div>'; return; }
+  if (!S.bc || S.bc.soc !== soc.id || (!S.bc.data && !S.bc.charge)) { S.bc = { soc: soc.id, charge: true, filtre: (S.bc && S.bc.filtre) || "tous" };
+    lireBons(soc.id, true).then(() => { S.bc.charge = false; if (S.tab === "bons") render(); }).catch((e) => { S.bc = { soc: soc.id, erreur: e.message || String(e) }; if (S.tab === "bons") render(); }); }
+  if (S.bc.erreur) { v.innerHTML = `<div class="panel"><p class="warn">Chargement impossible : ${esc(S.bc.erreur)}</p></div>`; return; }
+  if (!S.bc.data) { v.innerHTML = '<div class="panel"><p class="muted">Chargement des bons cadeaux…</p></div>'; return; }
+  const D = S.bc.data, bons = D.bons, mois = S.mois, etats = bons.map((b) => ({ b, e: etatBon(b) }));
+  const somme = (l, f) => l.reduce((a, x) => a + f(x), 0);
+  const circ = etats.filter((x) => x.e.k === "actif"), stock = etats.filter((x) => x.e.k === "stock"), exp = etats.filter((x) => x.e.k === "expire");
+  const vendusMois = etats.filter((x) => x.b.vente && (x.b.vente.le || "").slice(0, 7) === mois);
+  const decMois = bons.flatMap((b) => (b.utilisations || []).filter((u) => (u.le || "").slice(0, 7) === mois).map((u) => ({ b, u })));
+  const f = S.bc.filtre || "tous", q = (S.bc.q || "").trim().toUpperCase();
+  const liste = etats.filter((x) => (f === "tous" || x.e.k === f) && (!q || x.b.n.includes(q) || `${(x.b.vente || {}).offertA || ""} ${(x.b.vente || {}).dePart || ""}`.toUpperCase().includes(q))).sort((a, b) => b.b.n.localeCompare(a.b.n));
+  const pre = prefixeBon(soc);
+  v.innerHTML = `<div class="panel"><div class="row" style="align-items:center;flex-wrap:wrap"><h2 class="grow" style="margin:0">Bons cadeaux · ${esc(nomEnseigneBon(soc))}</h2></div>
+    <div class="kpis">
+      <div class="kpi"><b>${F(somme(circ, (x) => x.e.reste))} F</b><span>${circ.length} bon(s) en circulation<br><span class="small muted">reste à honorer</span></span></div>
+      <div class="kpi"><b>${F(somme(vendusMois, (x) => num(x.b.vente.montant)))} F</b><span>${vendusMois.length} vendu(s) / offert(s) en ${esc(moisLib(mois).toLowerCase())}</span></div>
+      <div class="kpi"><b>${F(somme(decMois, (x) => num(x.u.montant)))} F</b><span>${decMois.length} décaissement(s) en ${esc(moisLib(mois).toLowerCase())}</span></div>
+      <div class="kpi"><b>${stock.length}</b><span>bon(s) imprimé(s) en stock</span></div>
+      ${exp.length ? `<div class="kpi"><b>${F(somme(exp, (x) => x.e.reste))} F</b><span>${exp.length} expiré(s) non utilisé(s)</span></div>` : ""}
+    </div>
+    <div class="bc-scan row" style="align-items:end;gap:8px;flex-wrap:wrap"><label class="grow">Numéro du bon <span class="small muted">(scannez le code-barres ou tapez le numéro)</span><input id="bc_scan" placeholder="${pre}000001" autocomplete="off" style="font-family:var(--f-mono);font-size:18px"></label><button class="primary" id="bc_go">Ouvrir le bon</button></div>
+  </div>
+  <div class="panel"><div class="row" style="align-items:center;flex-wrap:wrap;gap:8px"><h3 class="grow" style="margin:0">Suivi des bons (${bons.length})</h3>
+      <div class="seg">${[["tous", "Tous"], ["actif", "En circulation"], ["stock", "En stock"], ["utilise", "Utilisés"], ["expire", "Expirés"], ["annule", "Annulés"]].map(([k, l]) => `<button data-bcf="${k}" aria-pressed="${f === k}">${l}</button>`).join("")}</div>
+      <input id="bc_q" placeholder="Rechercher (n°, nom)" value="${esc(S.bc.q || "")}" style="max-width:200px"><button id="bc_xls">Exporter (Excel)</button></div>
+    <div class="tbl-wrap"><table><thead><tr><th>N°</th><th>État</th><th>Vendu le</th><th>Offert à</th><th class="num">Montant</th><th class="num">Utilisé</th><th class="num">Reste</th><th>Expire le</th><th></th></tr></thead><tbody>
+    ${liste.slice(0, 300).map(({ b, e }) => `<tr><td style="font-family:var(--f-mono)">${esc(b.n)}</td><td><span class="chip ${e.cls}">${e.t}</span></td><td>${b.vente ? frDate(b.vente.le) : ""}</td><td class="small">${esc((b.vente || {}).offertA || "")}${(b.vente || {}).dePart ? `<span class="muted"> · de ${esc(b.vente.dePart)}</span>` : ""}</td>
+      <td class="num">${b.vente ? F(num(b.vente.montant)) : b.montant ? `<span class="muted">${F(b.montant)}</span>` : ""}</td><td class="num">${e.uti ? F(e.uti) : ""}</td><td class="num">${e.reste ? `<b>${F(e.reste)}</b>` : ""}</td><td>${b.expire ? frDate(b.expire) : ""}</td>
+      <td><button class="link" data-bco="${esc(b.n)}">Ouvrir</button></td></tr>`).join("") || `<tr><td colspan="9" class="muted">${bons.length ? "Aucun bon pour ce filtre." : "Aucun bon édité pour l'instant : utilisez « Éditer des bons » ci-dessous."}</td></tr>`}
+    </tbody></table></div>${liste.length > 300 ? `<p class="small muted">300 premiers affichés sur ${liste.length} : affinez la recherche.</p>` : ""}</div>
+  <div class="panel"><h3 style="margin-top:0">Éditer des bons à imprimer</h3>
+    <p class="small muted" style="margin:0">Génère deux PDF prêts pour l'imprimeur, au même format que le modèle Buffalo (210 × 100 mm, fond perdu 3 mm, traits de coupe) : un recto par bon, numéroté avec son code-barres, et un verso commun au logo de l'enseigne. Les numéros sont enregistrés « en stock » et deviennent actifs à la vente.</p>
+    <div class="form"><label>Nombre de bons<input type="number" id="bc_nb" min="1" max="500" value="50"></label>
+      <label>Montant imprimé (F)<input type="number" id="bc_mt" min="0" step="500" placeholder="vide = à écrire à la main"></label>
+      <label>Validité après activation<select id="bc_val"><option value="12">1 an</option><option value="6">6 mois</option><option value="24">2 ans</option></select></label>
+      <label>Phrase d'accroche<input id="bc_slo" value="À offrir, à partager, à savourer"></label></div>
+    <div class="row" style="align-items:center;gap:10px;flex-wrap:wrap"><button class="primary" id="bc_gen">Générer les PDF (recto + verso)</button><button id="bc_apercu">Aperçu d'un bon</button>
+      <span class="small muted">Prochains numéros : ${pre}${String(D.prochain || 1).padStart(6, "0")} et suivants.</span></div>
+    <div id="bc_prev" style="margin-top:8px"></div></div>`;
+  const ouvrir = (n) => { n = String(n || "").trim().toUpperCase().replace(/\s+/g, ""); if (!n) return; const b = bons.find((x) => x.n === n) || (/^\d+$/.test(n) ? bons.find((x) => x.n === pre + n.padStart(6, "0")) : null);
+    if (!b) { toast(`Bon ${n} introuvable pour ${nomEnseigneBon(soc)}.`); return; } ouvrirBon(soc, b.n); };
+  const sc = $("#bc_scan"); sc.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); ouvrir(sc.value); sc.value = ""; } }; $("#bc_go").onclick = () => { ouvrir(sc.value); sc.value = ""; };
+  if (!("ontouchstart" in window)) setTimeout(() => sc.focus(), 0);
+  v.querySelectorAll("[data-bcf]").forEach((b) => (b.onclick = () => { S.bc.filtre = b.dataset.bcf; render(); }));
+  v.querySelectorAll("[data-bco]").forEach((b) => (b.onclick = () => ouvrirBon(soc, b.dataset.bco)));
+  const qi = $("#bc_q"); qi.oninput = () => { S.bc.q = qi.value; clearTimeout(S.bc.t); S.bc.t = setTimeout(() => { render(); const n = $("#bc_q"); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }, 300); };
+  $("#bc_xls").onclick = () => { const rows = etats.map(({ b, e }) => ({ "N°": b.n, "État": e.t, "Imprimé le": frDate(b.emisLe), "Vendu le": b.vente ? frDate(b.vente.le) : "", "Mode de paiement": (b.vente || {}).mode || "", "Offert à": (b.vente || {}).offertA || "", "De la part de": (b.vente || {}).dePart || "", "Montant": b.vente ? num(b.vente.montant) : "", "Utilisé": e.uti || 0, "Reste": e.reste || 0, "Expire le": b.expire ? frDate(b.expire) : "", "Décaissements": (b.utilisations || []).map((u) => `${frDate(u.le)} : ${u.montant} F`).join(" ; ") }));
+    const ws = XLSX.utils.json_to_sheet(rows), wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, "Bons cadeaux"); XLSX.writeFile(wb, `Bons_cadeaux_${soc.id}_${jourLocal()}.xlsx`); };
+  const opts = () => ({ montant: num($("#bc_mt").value) || 0, mois: Number($("#bc_val").value) || 12, slogan: $("#bc_slo").value.trim() || "À offrir, à partager, à savourer", validite: null });
+  $("#bc_apercu").onclick = async () => { const st = STYLES_BON[marqueDe(soc)] || STYLES_BON.defaut; const pv = $("#bc_prev"); pv.innerHTML = '<p class="muted small">Préparation de l\'aperçu…</p>';
+    try { await Promise.all(['22px "Bebas Neue"', '22px "Oswald"', '600 22px "Oswald"', '22px "Archivo Black"', '22px "Bree Serif"', '22px "Kaushan Script"', '600 22px "Instrument Sans"', '600 22px "JetBrains Mono"'].map((x) => document.fonts.load(x).catch(() => null)));
+      const imgs = { fond: st.fond ? await chargerImage(st.fond) : null, logo: st.logo ? await chargerImage(st.logo).catch(() => null) : null };
+      const r = await dessinerBon(soc, st, imgs, opts(), pre + String(D.prochain || 1).padStart(6, "0")), ve = await dessinerBon(soc, st, imgs, opts(), null);
+      pv.innerHTML = `<div class="bc-prev"><figure><img src="${r.toDataURL("image/jpeg", 0.8)}" alt="Aperçu du recto"><figcaption class="small muted">Recto</figcaption></figure><figure><img src="${ve.toDataURL("image/jpeg", 0.8)}" alt="Aperçu du verso"><figcaption class="small muted">Verso</figcaption></figure></div>`;
+    } catch (e) { pv.innerHTML = `<p class="warn">${esc(e.message || String(e))}</p>`; } };
+  $("#bc_gen").onclick = async () => { const nb = Math.round(num($("#bc_nb").value)); if (!(nb >= 1 && nb <= 500)) { toast("Entre 1 et 500 bons par édition."); return; }
+    const o = opts(), btn = $("#bc_gen"); if (!confirm(`Éditer ${nb} bons ${nomEnseigneBon(soc)}${o.montant ? ` de ${F(o.montant)} F` : " (montant à écrire à la main)"} ? Les numéros seront réservés.`)) return;
+    btn.disabled = true; btn.textContent = "Génération en cours…";
+    try { let numeros = [];
+      await majBons(soc.id, (d) => { const p0 = d.prochain || 1, serie = new Date().toISOString(); numeros = Array.from({ length: nb }, (_, i) => pre + String(p0 + i).padStart(6, "0"));
+        numeros.forEach((n) => d.bons.push({ n, serie, emisLe: jourLocal(), montant: o.montant || null, mois: o.mois, statut: "stock" })); d.prochain = p0 + nb; });
+      await genererPDFBons(soc, numeros, o); toast(`${nb} bons générés (${numeros[0]} à ${numeros[numeros.length - 1]}). Les deux PDF sont téléchargés.`); render();
+    } catch (e) { toast("Génération impossible : " + (e.message || e)); btn.disabled = false; btn.textContent = "Générer les PDF (recto + verso)"; } };
+}
+function ouvrirBon(soc, n) {
+  const D = S.bc.data, b = D.bons.find((x) => x.n === n); if (!b) return; const e = etatBon(b);
+  const dlg = document.createElement("div"); dlg.className = "modal-fond"; const auj = jourLocal();
+  const expDe = (d, mois) => { const x = new Date(d + "T00:00:00Z"); x.setUTCMonth(x.getUTCMonth() + (mois || 12)); x.setUTCDate(x.getUTCDate() - 1); return x.toISOString().slice(0, 10); };
+  dlg.innerHTML = `<div class="panel modal" role="dialog" aria-label="Bon cadeau ${esc(n)}"><div class="row" style="align-items:center"><h2 class="grow" style="margin:0;font-family:var(--f-mono)">${esc(n)}</h2><span class="chip ${e.cls}">${e.t}</span></div>
+    ${b.vente ? `<p style="margin:0">Vendu le <b>${frDate(b.vente.le)}</b> · ${F(num(b.vente.montant))} F · ${esc(b.vente.mode || "")}${b.vente.offertA ? ` · offert à <b>${esc(b.vente.offertA)}</b>` : ""}${b.vente.dePart ? ` de la part de ${esc(b.vente.dePart)}` : ""}<br>Valable jusqu'au <b>${frDate(b.expire)}</b>${b.vente.par ? ` <span class="small muted">· enregistré par ${esc(b.vente.par)}</span>` : ""}</p>` : `<p class="muted" style="margin:0">Imprimé le ${frDate(b.emisLe)}${b.montant ? ` · montant imprimé ${F(b.montant)} F` : ""} · pas encore vendu.</p>`}
+    ${(b.utilisations || []).length ? `<div><b>Décaissements</b>${b.utilisations.map((u, i) => `<div class="row small" style="gap:8px;align-items:center">${frDate(u.le)} · <b>${F(num(u.montant))} F</b>${u.par ? ` · ${esc(u.par)}` : ""}${u.note ? ` · ${esc(u.note)}` : ""}${S.admin ? ` <button class="link" data-bcu="${i}">Supprimer</button>` : ""}</div>`).join("")}</div>` : ""}
+    ${e.k === "actif" || e.k === "expire" ? `<p style="margin:0;font-size:18px">Reste sur le bon : <b>${F(e.reste)} F</b></p>` : ""}
+    ${e.k === "stock" ? `<h3 style="margin:4px 0 0">Vendre / offrir ce bon</h3><div class="form">
+        <label>Montant (F)<input type="number" id="bv_mt" min="0" step="500" value="${b.montant || ""}"></label>
+        <label>Paiement<select id="bv_mode">${["Espèces", "Carte", "Virement", "Chèque", "Offert (geste commercial)"].map((m) => `<option>${m}</option>`).join("")}</select></label>
+        <label>Date de vente<input type="date" id="bv_le" value="${auj}"></label>
+        <label>Offert à<input id="bv_a"></label><label>De la part de<input id="bv_de"></label>
+        <label>Expire le<input type="date" id="bv_exp" value="${expDe(auj, b.mois)}"></label></div>
+        <p class="small muted" style="margin:0">Écrivez la date d'expiration sur le bon. Le bon n'est pas du chiffre d'affaires : il le devient quand il est décaissé.</p>` : ""}
+    ${e.k === "actif" ? `<h3 style="margin:4px 0 0">Décaisser (le client paie avec le bon)</h3><div class="form">
+        <label>Montant utilisé (F)<input type="number" id="bu_mt" min="0" max="${e.reste}" value="${e.reste}"></label><label>Date<input type="date" id="bu_le" value="${auj}"></label><label>Note (n° de ticket…)<input id="bu_note"></label></div>` : ""}
+    ${e.k === "expire" ? `<p class="small" style="margin:0;color:var(--bad)">Ce bon a expiré le ${frDate(b.expire)} : il ne doit plus être accepté.${S.admin ? " Vous pouvez le prolonger si vous faites un geste." : ""}</p>${S.admin ? `<div class="form"><label>Nouvelle date d'expiration<input type="date" id="bp_exp" value="${expDe(auj, 3)}"></label></div>` : ""}` : ""}
+    <div class="row" style="flex-wrap:wrap">${e.k === "stock" ? '<button class="primary" id="bv_ok">Enregistrer la vente</button>' : ""}${e.k === "actif" ? '<button class="primary" id="bu_ok">Décaisser</button>' : ""}${e.k === "expire" && S.admin ? '<button id="bp_ok">Prolonger</button>' : ""}
+      <button id="b_ko">Fermer</button><span class="grow"></span>${S.admin && e.k !== "annule" ? '<button class="link" id="b_ann">Annuler ce bon</button>' : ""}${S.admin && b.vente && !(b.utilisations || []).length ? '<button class="link" id="b_dv">Annuler la vente</button>' : ""}</div></div>`;
+  document.body.appendChild(dlg);
+  const fermer = () => dlg.remove(), qs = (s) => dlg.querySelector(s); qs("#b_ko").onclick = fermer;
+  const agir = async (fn, msg) => { try { await majBons(soc.id, (d) => { const x = d.bons.find((y) => y.n === n); if (!x) throw new Error("bon introuvable"); fn(x); }); fermer(); toast(msg); render(); } catch (err) { toast("Enregistrement impossible : " + (err.message || err)); } };
+  const par = (S.profil && S.profil.nom) || "";
+  if (qs("#bv_ok")) qs("#bv_ok").onclick = () => { const mt = num(qs("#bv_mt").value); if (!(mt > 0)) { toast("Indiquez le montant du bon."); return; }
+    const le = qs("#bv_le").value || auj, exp = qs("#bv_exp").value || expDe(le, b.mois);
+    agir((x) => { x.vente = { le, montant: mt, mode: qs("#bv_mode").value, offertA: qs("#bv_a").value.trim(), dePart: qs("#bv_de").value.trim(), par, saisiLe: new Date().toISOString() }; x.expire = exp; x.statut = "vendu"; }, `Bon ${n} activé : ${F(mt)} F, valable jusqu'au ${frDate(exp)}.`); };
+  if (qs("#bu_ok")) qs("#bu_ok").onclick = () => { const mt = num(qs("#bu_mt").value); if (!(mt > 0)) { toast("Indiquez le montant utilisé."); return; }
+    if (mt > e.reste) { toast(`Le bon n'a plus que ${F(e.reste)} F.`); return; }
+    agir((x) => { (x.utilisations = x.utilisations || []).push({ le: qs("#bu_le").value || auj, montant: mt, note: qs("#bu_note").value.trim(), par, saisiLe: new Date().toISOString() }); },
+      mt === e.reste ? `Bon ${n} entièrement utilisé (${F(mt)} F).` : `${F(mt)} F décaissés : il reste ${F(e.reste - mt)} F sur le bon ${n}.`); };
+  if (qs("#bp_ok")) qs("#bp_ok").onclick = () => { const d = qs("#bp_exp").value; if (!d) return; agir((x) => { x.expire = d; (x.historique = x.historique || []).push({ le: new Date().toISOString(), par, action: `prolongé jusqu'au ${d}` }); }, `Bon prolongé jusqu'au ${frDate(d)}.`); };
+  if (qs("#b_ann")) qs("#b_ann").onclick = () => { if (!confirm(`Annuler le bon ${n} ? (bon perdu, abîmé ou erreur) Il ne pourra plus être utilisé.`)) return; agir((x) => { x.statut = "annule"; (x.historique = x.historique || []).push({ le: new Date().toISOString(), par, action: "annulé" }); }, `Bon ${n} annulé.`); };
+  if (qs("#b_dv")) qs("#b_dv").onclick = () => { if (!confirm("Annuler la vente ? Le bon redevient « en stock ».")) return; agir((x) => { (x.historique = x.historique || []).push({ le: new Date().toISOString(), par, action: "vente annulée", vente: x.vente }); delete x.vente; delete x.expire; x.statut = "stock"; }, "Vente annulée."); };
+  dlg.querySelectorAll("[data-bcu]").forEach((bt) => (bt.onclick = () => { if (!confirm("Supprimer ce décaissement ?")) return; const i = Number(bt.dataset.bcu); agir((x) => { const u = x.utilisations.splice(i, 1)[0]; (x.historique = x.historique || []).push({ le: new Date().toISOString(), par, action: "décaissement supprimé", u }); }, "Décaissement supprimé."); }));
 }
 
 /* ---------- Dettes fournisseurs : factures à payer, échéances, paiements ---------- */
