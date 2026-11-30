@@ -206,7 +206,7 @@ function renderSaisie(v) {
         const t = (f) => j.reduce((a, x) => a + (x[f] || 0), 0);
         const cp = j.filter((x) => x.cp && new Date(x.d + "T00:00:00Z").getUTCDay() !== 0).length;
         const vv = vars[k] || {};
-        return `<tr><td>${esc(p ? p.libelle : hors[k] || k)}${hors[k] ? ` <span class="chip">${s0(k)}</span>` : ""}</td><td class="num">${p ? hh(t("h")) : "—"}</td><td class="num">${t("ne") ? hh(t("ne")) : ""}</td><td class="num">${t("mal") ? hh(t("mal")) : ""}</td><td class="num">${cp || ""}</td>
+        return `<tr><td>${esc(p ? p.libelle : hors[k] || k)}${hors[k] ? ` <span class="chip">${s0(k)}</span>` : ""}</td><td class="num">${p ? hh(t("h")) : "—"}</td><td class="num">${t("ne") ? hh(t("ne")) : ""}</td><td class="num">${t("mal") ? hh(t("mal")) : ""}</td><td class="num" style="white-space:nowrap">${cp ? `<b>${cp}</b> <span class="small muted">${esc(plagesCP(j.filter((x) => x.cp).map((x) => x.d)).map(([a, b]) => a === b ? frDate(a).slice(0, 5) : `${frDate(a).slice(0, 5)}–${frDate(b).slice(0, 5)}`).join(", "))}</span>` : ""}${clos ? "" : ` <button class="link" data-cpk="${esc(k)}" data-cpl="${esc(p ? p.libelle : hors[k] || k)}">${cp ? "modifier" : "+ CP"}</button>`}</td>
         <td><input type="number" min="0" step="1" id="rep_${k}" data-k="${k}" data-f="repas" value="${vv.repas ?? ""}" ${clos ? "disabled" : ""} aria-label="Repas ${esc(k)}"></td>
         <td><input type="number" min="0" step="1000" id="acp_${k}" data-k="${k}" data-f="acompte" value="${vv.acompte ?? ""}" ${clos ? "disabled" : ""} aria-label="Acompte ${esc(k)}"></td></tr>`;
       }).join("")}</tbody></table></div>
@@ -219,6 +219,50 @@ function renderSaisie(v) {
   drop.ondragleave = () => drop.classList.remove("over");
   drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove("over"); if (!clos && e.dataTransfer.files[0]) lirePlanning(e.dataTransfer.files[0]); };
   const sv = $("#saveSaisie"); if (sv) sv.onclick = enregistrerSaisie;
+  v.querySelectorAll("[data-cpk]").forEach((b) => (b.onclick = () => ouvrirCP(b.dataset.cpk, b.dataset.cpl)));
+}
+/* Regroupe des dates en périodes continues (le dimanche ne coupe pas une période) */
+function plagesCP(dates) {
+  const d = [...new Set(dates)].sort(), out = [];
+  d.forEach((x) => { const l = out[out.length - 1]; if (l && (plAdd(l[1], 1) === x || (plAdd(l[1], 2) === x && new Date(plAdd(l[1], 1) + "T00:00:00Z").getUTCDay() === 0))) l[1] = x; else out.push([x, x]); });
+  return out;
+}
+/* Congés payés saisis depuis le tableau de saisie : les jours sont inscrits « CP » dans le planning, qui alimente la paie */
+function ouvrirCP(k, libelle) {
+  if (S.parsed) { toast("Enregistrez d'abord le planning Excel déposé, puis indiquez les congés."); return; }
+  const sems = semainesPaie(S.mois), deb = sems[0], fin = plAdd(sems[sems.length - 1], 6), feries = new Set((socDoc() || {}).feries || []);
+  const joursCP = () => { const p = S.saisie && S.saisie.planning && S.saisie.planning[k]; return p ? p.jours.filter((x) => x.cp).map((x) => x.d) : []; };
+  const dlg = document.createElement("div"); dlg.className = "modal-fond";
+  const dessiner = () => {
+    const pl = plagesCP(joursCP()), n = joursCP().filter((d) => new Date(d + "T00:00:00Z").getUTCDay() !== 0).length;
+    dlg.innerHTML = `<div class="panel modal" role="dialog" aria-label="Congés payés"><h2>Congés payés · ${esc(libelle)}</h2>
+      ${(() => { if (!S.admin) return ""; const sal = (S.salaries || []).find((x) => (x.planningNoms && x.planningNoms.length ? x.planningNoms : [x.prenom]).map(PAIE.normNom).includes(PAIE.normNom(k))); if (!sal) return "";
+        const so = num(sal.cpSolde); return `<p class="small" style="margin:0">Solde de congés de ${esc(sal.prenom)} avant ce mois : <b>${String(Math.round(so * 100) / 100).replace(".", ",")} j</b>${n > so ? ` <span style="color:var(--bad)">— les jours pris dépassent le solde (${n} j)</span>` : ""}</p>`; })()}
+      <p class="small muted" style="margin:0">Paie de ${esc(moisLib(S.mois).toLowerCase())} : du ${frDate(deb)} au ${frDate(fin)}. Les congés se comptent en jours ouvrables (du lundi au samedi) ; les dimanches et jours fériés ne sont pas décomptés.</p>
+      ${pl.length ? `<div><b>${n} jour(s) de CP ce mois-ci</b>${pl.map(([a, b], i) => `<div class="row" style="gap:8px;align-items:center">du ${frDate(a)} au ${frDate(b)} <button class="link" data-cpx="${i}">Retirer</button></div>`).join("")}</div>` : '<p class="muted" style="margin:0">Aucun congé saisi ce mois-ci.</p>'}
+      <div class="form"><label>Premier jour de congé<input type="date" id="cp_du" min="${deb}" max="${fin}"></label><label>Dernier jour de congé<input type="date" id="cp_au" min="${deb}" max="${fin}"></label></div>
+      <p class="small muted" style="margin:0" id="cp_info">&nbsp;</p>
+      <div class="row"><button class="primary" id="cp_ok">Ajouter ces congés</button><button id="cp_ko">Fermer</button></div></div>`;
+    const du = dlg.querySelector("#cp_du"), au = dlg.querySelector("#cp_au"), info = dlg.querySelector("#cp_info");
+    const calc = () => { if (!du.value) { info.innerHTML = "&nbsp;"; return; } if (!au.value || au.value < du.value) au.value = du.value;
+      let nb = 0; for (let d = du.value; d <= au.value; d = plAdd(d, 1)) if (new Date(d + "T00:00:00Z").getUTCDay() !== 0 && !feries.has(d)) nb++;
+      info.textContent = `${nb} jour(s) ouvrable(s) décompté(s).`; };
+    du.onchange = calc; au.onchange = calc;
+    dlg.querySelector("#cp_ko").onclick = () => dlg.remove();
+    dlg.querySelectorAll("[data-cpx]").forEach((b) => (b.onclick = () => { const [a, z] = pl[Number(b.dataset.cpx)];
+      for (let d = a; d <= z; d = plAdd(d, 1)) if (/^CP$/i.test(plCase(k, d))) majCase(k, d, "", true);
+      planifierSauvegarde(); dessiner(); render(); toast("Congés retirés : pensez à remettre les horaires de ces jours dans le planning si besoin."); }));
+    dlg.querySelector("#cp_ok").onclick = () => {
+      if (!du.value) { toast("Indiquez le premier jour de congé."); return; }
+      const a = du.value, z = au.value || du.value; if (z < a) { toast("Le dernier jour est avant le premier."); return; }
+      if (a < deb || z > fin) { toast(`Ce mois de paie va du ${frDate(deb)} au ${frDate(fin)}. Les jours en dehors sont à saisir sur l'autre mois.`); return; }
+      const ecrases = []; for (let d = a; d <= z; d = plAdd(d, 1)) { const t = plCase(k, d); if (t && !/^CP$/i.test(t) && !feries.has(d)) ecrases.push(`${frDate(d).slice(0, 5)} (${t})`); }
+      if (ecrases.length && !confirm(`Des horaires sont prévus ces jours-là et seront remplacés par CP :\n${ecrases.join(", ")}\n\nContinuer ?`)) return;
+      for (let d = a; d <= z; d = plAdd(d, 1)) { const dim = new Date(d + "T00:00:00Z").getUTCDay() === 0; if (feries.has(d)) continue; majCase(k, d, dim ? "" : "CP", true); }
+      planifierSauvegarde(); dessiner(); render(); toast("Congés enregistrés : ils apparaissent dans le planning et seront payés sur le bulletin.");
+    };
+  };
+  document.body.appendChild(dlg); dessiner();
 }
 function lirePlanning(file) {
   const fr = new FileReader();
@@ -2402,7 +2446,8 @@ function majCase(cle, d, txt, sansSauver) {
     if (sh[dd] !== undefined) { const rr = lireCase(sh[dd], defH); x = { d: dd, h: rr.err ? 0 : rr.h, cp: rr.cp, ne: rr.ne, mal: rr.mal }; if (rr.mal) x.malJour = true; }
     else { const j = ancien && ancien.jours.find((y) => y.d === dd); x = j ? { ...j } : { d: dd, h: 0, cp: false, ne: 0, mal: 0 }; }
     jours.push(x); } });
-  planning[cle] = { libelle: (e.prenom || cle).toUpperCase(), semaines: sems, jours };
+  if (ancien && ancien.jours) { const vus = new Set(jours.map((x) => x.d)); ancien.jours.forEach((x) => { if (x.d && !vus.has(x.d)) jours.push({ ...x }); }); jours.sort((x, y) => (x.d < y.d ? -1 : 1)); }
+  planning[cle] = { libelle: (ancien && ancien.libelle) || (e.prenom || cle).toUpperCase(), semaines: sems, jours };
   if (!sansSauver) planifierSauvegarde();
 }
 function planifierSauvegarde() {
