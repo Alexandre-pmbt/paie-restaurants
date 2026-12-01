@@ -2724,7 +2724,10 @@ function code128(txt) { const codes = [104]; for (const ch of txt) codes.push(ch
   return codes.map((c) => C128[c]).join(""); }
 function dessinerCodeBarre(ctx, txt, x, y, w, h) { const motif = code128(txt), mods = [...motif].reduce((a, d) => a + Number(d), 0) + 20, m = w / mods; let cx = x + 10 * m;
   [...motif].forEach((d, i) => { const l = Number(d) * m; if (i % 2 === 0) ctx.fillRect(cx, y, l, h); cx += l; }); }
-const PREFIXE_BON = { SNDRR: "CHAMASNOU", PALLAS: "CHAMASDUM", TABBY: "COLUMBUS", PIZZA: "PIZZA", BUFFALO: "BUFFALO" };
+const PREFIXE_BON = { SNDRR: "CHAMAS", PALLAS: "CHAMAS", TABBY: "COLUMBUS", PIZZA: "PIZZA", BUFFALO: "BUFFALO" };
+/* Enseignes qui partagent la même numérotation (compteur commun en base) */
+const GROUPE_BON = { SNDRR: "CHAMAS", PALLAS: "CHAMAS" };
+const SOCS_GROUPE_BON = (g) => Object.keys(GROUPE_BON).filter((k) => GROUPE_BON[k] === g);
 const prefixeBon = (soc) => PREFIXE_BON[soc.id] || String(soc.id).toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 9);
 const STYLES_BON = {
   buffalo: { fond: "bons/buffalo-fond.jpg", texte: "#f3ead8", accent: "#c8362f", titre: '"Bebas Neue"', corps: '"Oswald"', logo: "logos/buffalo.png", carteFond: "#1d1b19", lignes: "rgba(243,234,216,.75)" },
@@ -2849,10 +2852,15 @@ function renderBons(v) {
       <label>Validité après activation<select id="bc_val"><option value="12">1 an</option><option value="6">6 mois</option><option value="24">2 ans</option></select></label>
       <label>Phrase d'accroche<input id="bc_slo" value="À offrir, à partager, à savourer"></label></div>
     <div class="row" style="align-items:center;gap:10px;flex-wrap:wrap"><button class="primary" id="bc_gen">Générer les PDF (recto + verso)</button><button id="bc_apercu">Aperçu d'un bon</button>
-      <span class="small muted">Prochains numéros : ${pre}${String(D.prochain || 1).padStart(6, "0")} et suivants.</span></div>
+      <span class="small muted">${GROUPE_BON[soc.id] ? `Numérotation commune à tous les ${esc(GROUPE_BON[soc.id] === "CHAMAS" ? "Chamas Tacos" : GROUPE_BON[soc.id])} (${SOCS_GROUPE_BON(GROUPE_BON[soc.id]).map((k) => esc(ENSEIGNES[k] || k)).join(" + ")}) : les numéros suivent ceux déjà édités par l'autre restaurant.` : `Prochains numéros : ${pre}${String(D.prochain || 1).padStart(6, "0")} et suivants.`}</span></div>
     <div id="bc_prev" style="margin-top:8px"></div></div>`;
   const ouvrir = (n) => { n = String(n || "").trim().toUpperCase().replace(/\s+/g, ""); if (!n) return; const b = bons.find((x) => x.n === n) || (/^\d+$/.test(n) ? bons.find((x) => x.n === pre + n.padStart(6, "0")) : null);
-    if (!b) { toast(`Bon ${n} introuvable pour ${nomEnseigneBon(soc)}.`); return; } ouvrirBon(soc, b.n); };
+    if (!b) { const g = GROUPE_BON[soc.id], code = /^\d+$/.test(n) ? pre + n.padStart(6, "0") : n;
+      if (g) { const autres = SOCS_GROUPE_BON(g).filter((k) => k !== soc.id);
+        Promise.all(autres.map((k) => S.db.doc(`caisse/${k}_bons`).get().then((d) => (d.exists && (d.data().bons || []).some((x) => x.n === code) ? k : null)).catch(() => null))).then((r) => { const k = r.find(Boolean);
+          if (k) { if (S.admin && confirm(`Le bon ${code} a été édité par ${ENSEIGNES[k] || k}. Ouvrir cette société pour l'enregistrer ?`)) { const sel = $("#selSoc"); S.bc = null; sel.value = k; sel.dispatchEvent(new Event("change")); setTimeout(() => { const sc2 = $("#bc_scan"); if (sc2) { sc2.value = code; sc2.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" })); } }, 1500); } else if (!S.admin) toast(`Le bon ${code} a été édité par ${ENSEIGNES[k] || k} : demandez au gérant de l'enregistrer.`); }
+          else toast(`Bon ${code} introuvable dans les Chamas Tacos.`); }); return; }
+      toast(`Bon ${n} introuvable pour ${nomEnseigneBon(soc)}.`); return; } ouvrirBon(soc, b.n); };
   const sc = $("#bc_scan"); sc.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); ouvrir(sc.value); sc.value = ""; } }; $("#bc_go").onclick = () => { ouvrir(sc.value); sc.value = ""; };
   if (!("ontouchstart" in window)) setTimeout(() => sc.focus(), 0);
   v.querySelectorAll("[data-bcf]").forEach((b) => (b.onclick = () => { S.bc.filtre = b.dataset.bcf; render(); }));
@@ -2874,9 +2882,10 @@ function renderBons(v) {
     const o = opts(), btn = $("#bc_gen"); if (ty.value === "produit" && !o.produit) { toast("Indiquez le produit offert (ex. 1 XTreme Tacos)."); return; }
     if (!confirm(`Éditer ${nb} bons ${nomEnseigneBon(soc)}${o.produit ? ` valables pour « ${o.produit} »` : o.montant ? ` de ${F(o.montant)} F` : " (montant ou produit à écrire à la main)"} ? Les numéros seront réservés.`)) return;
     btn.disabled = true; btn.textContent = "Génération en cours…";
-    try { let numeros = [];
-      await majBons(soc.id, (d) => { const p0 = d.prochain || 1, serie = new Date().toISOString(); numeros = Array.from({ length: nb }, (_, i) => pre + String(p0 + i).padStart(6, "0"));
-        numeros.forEach((n) => d.bons.push({ n, serie, emisLe: jourLocal(), montant: o.montant || null, produit: o.produit || null, valeur: o.valeur || null, mois: o.mois, statut: "stock" })); d.prochain = p0 + nb; });
+    try { let numeros = [], debut = null;
+      if (GROUPE_BON[soc.id]) { const r = await S.sb.rpc("reserver_bons", { p_groupe: GROUPE_BON[soc.id], p_societe: soc.id, p_nb: nb }); if (r.error) throw new Error(r.error.message); debut = Number(r.data); }
+      await majBons(soc.id, (d) => { const p0 = debut || d.prochain || 1, serie = new Date().toISOString(); numeros = Array.from({ length: nb }, (_, i) => pre + String(p0 + i).padStart(6, "0"));
+        numeros.forEach((n) => d.bons.push({ n, serie, emisLe: jourLocal(), montant: o.montant || null, produit: o.produit || null, valeur: o.valeur || null, mois: o.mois, statut: "stock" })); d.prochain = Math.max(d.prochain || 1, p0 + nb); });
       await genererPDFBons(soc, numeros, o); toast(`${nb} bons générés (${numeros[0]} à ${numeros[numeros.length - 1]}). Les deux PDF sont téléchargés.`); render();
     } catch (e) { toast("Génération impossible : " + (e.message || e)); btn.disabled = false; btn.textContent = "Générer les PDF (recto + verso)"; } };
 }
