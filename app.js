@@ -3042,7 +3042,12 @@ function renderDettes(v) {
   const jour = S.dt.jour || today(), parF = dettesAu(D.liste, jour);
   const suivisVue = S.dt.tous ? tousSuivis() : suivisDe(S.soc);
   suivisVue.forEach((k) => { if (!parF[k]) parF[k] = { cle: k, nom: k, factures: [], du: 0, echu: 0, sous7: 0, plusVieille: null, socs: new Set() }; });
-  const fours = Object.values(parF).sort((a, b) => b.echu - a.echu || b.du - a.du || a.nom.localeCompare(b.nom));
+  /* Toutes les factures saisies (payées comprises) alimentent la fiche du fournisseur */
+  D.liste.forEach((c) => { if (c.date > jour) return; const k = cleFourn(c.fournisseur);
+    const f = parF[k] = parF[k] || { cle: k, nom: c.fournisseur || k, factures: [], du: 0, echu: 0, sous7: 0, plusVieille: null, socs: new Set() };
+    (f.toutes = f.toutes || []).push(c); f.facture = (f.facture || 0) + montantFacture(c); f.regle = (f.regle || 0) + payeAu(c, jour); f.socs.add(c.societe);
+    if (!f.derniere || c.date > f.derniere) f.derniere = c.date; });
+  const fours = Object.values(parF).sort((a, b) => b.echu - a.echu || b.du - a.du || (b.facture || 0) - (a.facture || 0) || a.nom.localeCompare(b.nom));
   const tot = fours.reduce((a, f) => a + f.du, 0), echu = fours.reduce((a, f) => a + f.echu, 0), s7 = fours.reduce((a, f) => a + f.sous7, 0), nf = fours.reduce((a, f) => a + f.factures.filter((x) => !x.manuel).length, 0);
   const socNom = (id) => (S.socs.find((x) => x.id === id) || {}).enseigne || ENSEIGNES[id] || id;
   const noms = [...new Set([...suivisVue, ...D.liste.map((c) => c.fournisseur).filter(Boolean)])].sort();
@@ -3056,17 +3061,17 @@ function renderDettes(v) {
       <div class="kpi"><b>${nf}</b><span>Facture(s) non réglée(s)</span></div>
     </div>
     ${courbeDettes(D.liste, jour)}
-    <div class="tbl-wrap"><table><thead><tr><th>Fournisseur</th><th class="num">Factures</th><th class="num">Montant dû</th><th class="num">Dont échu</th><th>Plus ancienne échéance</th><th>Conditions de paiement</th><th></th>${S.admin && !S.dt.tous ? "<th></th>" : ""}</tr></thead><tbody>
+    <div class="tbl-wrap"><table><thead><tr><th>Fournisseur</th><th class="num">Factures</th><th class="num">Total facturé</th><th class="num">Réglé</th><th class="num">Reste dû</th><th class="num">Dont échu</th><th>Plus ancienne échéance</th><th>Conditions de paiement</th><th></th>${S.admin && !S.dt.tous ? "<th></th>" : ""}</tr></thead><tbody>
     ${fours.map((f) => { const retard = f.plusVieille ? Math.round((new Date(jour) - new Date(f.plusVieille)) / 86400000) : null; const ouvert = S.dt.ouvert === f.cle;
       const socDelai = S.dt.tous ? null : S.soc;
       return `<tr class="${f.echu ? "" : ""}"><td><b>${esc(f.nom)}</b>${S.dt.tous && f.socs.size ? `<div class="small muted">${[...f.socs].map(socNom).map(esc).join(", ")}</div>` : ""}</td>
-        <td class="num">${f.factures.filter((x) => !x.manuel).length || "—"}</td><td class="num"><b>${f.du ? F(f.du) : "—"}</b>${f.factures.some((x) => x.manuel) ? '<div class="small muted">dont solde saisi</div>' : ""}</td>
+        <td class="num">${(f.toutes || []).length || "—"}${f.factures.filter((x) => !x.manuel).length ? `<div class="small muted">${f.factures.filter((x) => !x.manuel).length} à payer</div>` : ""}</td><td class="num">${f.facture ? F(f.facture) : "—"}${f.derniere ? `<div class="small muted">dernière ${frDate(f.derniere)}</div>` : ""}</td><td class="num">${f.regle ? F(f.regle) : "—"}</td><td class="num"><b>${f.du ? F(f.du) : "—"}</b>${f.factures.some((x) => x.manuel) ? '<div class="small muted">dont solde saisi</div>' : ""}</td>
         <td class="num ${f.echu ? "neg" : ""}">${f.echu ? F(f.echu) : "—"}</td>
         <td>${f.plusVieille ? `${frDate(f.plusVieille)} ${retard > 0 ? `<span class="chip bad">${retard} j de retard</span>` : retard >= -7 ? `<span class="chip warn">sous ${-retard} j</span>` : ""}` : '<span class="small muted">rien à payer</span>'}</td>
         <td style="white-space:nowrap">${socDelai && S.admin ? `<input type="number" min="0" step="1" data-delai="${esc(f.cle)}" value="${delaiFourn(socDelai, f.cle)}" style="width:4.2em;text-align:right" aria-label="Délai en jours"> j <select data-fdm="${esc(f.cle)}" aria-label="Type de délai"><option value="">net</option><option value="1" ${infoFourn(socDelai, f.cle).fdm ? "selected" : ""}>fin de mois</option></select>` : socDelai ? conditionTxt(socDelai, f.cle) : '<span class="small muted">par société</span>'}</td>
-        <td>${f.factures.length ? `<button class="link" data-dtf="${esc(f.cle)}">${ouvert ? "Masquer" : "Détail"}</button>` : ""}</td>${S.admin && !S.dt.tous ? `<td>${suivisDe(S.soc).includes(f.cle) ? `<button class="link" data-dtsup="${esc(f.cle)}" title="Retirer de la liste des fournisseurs suivis">Retirer</button>` : ""}</td>` : ""}</tr>
+        <td>${f.factures.length || (f.toutes || []).length ? `<button class="link" data-dtf="${esc(f.cle)}">${ouvert ? "Masquer" : "Détail"}</button>` : ""}</td>${S.admin && !S.dt.tous ? `<td>${suivisDe(S.soc).includes(f.cle) ? `<button class="link" data-dtsup="${esc(f.cle)}" title="Retirer de la liste des fournisseurs suivis">Retirer</button>` : ""}</td>` : ""}</tr>
         ${(() => { const inf = infoFourn(S.dt.tous ? [...f.socs][0] || S.soc : S.soc, f.cle), ed = S.admin && !S.dt.tous;
-          return `<tr class="dt-info"><td colspan="${S.admin && !S.dt.tous ? 8 : 7}"><div class="row" style="flex-wrap:wrap;gap:8px 18px;align-items:center">
+          return `<tr class="dt-info"><td colspan="${S.admin && !S.dt.tous ? 10 : 9}"><div class="row" style="flex-wrap:wrap;gap:8px 18px;align-items:center">
             <label class="small" style="flex:2 1 300px;display:flex;gap:6px;align-items:center;margin:0">Produits commandés ici ${ed ? `<input data-dtinfo="produits" data-f="${esc(f.cle)}" value="${esc(inf.produits || "")}" placeholder="ex. viande, frites surgelées, sauces…" style="flex:1">` : `<span>${esc(inf.produits || "—")}</span>`}</label>
             ${(() => { const sd = inf.solde || {}, st = f.solde; if (!ed && !st) return "";
               return `<div class="small" style="flex:1 1 100%;order:3;display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center">Solde dû saisi à la main
@@ -3075,13 +3080,13 @@ function renderDettes(v) {
                 ${ed && sd.montant ? `<button class="link" data-dtsoldex="${esc(f.cle)}">Effacer</button>` : ""}</div>`; })()}
             <label class="small" style="flex:1 1 240px;display:flex;gap:6px;align-items:center;margin:0">E-mail du contact ${ed ? `<input type="email" data-dtinfo="email" data-f="${esc(f.cle)}" value="${esc(inf.email || "")}" placeholder="commandes@fournisseur.nc" style="flex:1">` : ""}${inf.email ? `<a href="mailto:${esc(inf.email)}" title="Écrire au fournisseur">${ed ? "✉" : esc(inf.email)}</a>` : ed ? "" : "<span>—</span>"}</label>
           </div></td></tr>`; })()}
-        ${ouvert ? `<tr><td colspan="8" style="background:var(--soft)"><table><thead><tr>${S.dt.tous ? "<th>Société</th>" : ""}<th>Facture</th><th>Date</th><th>Échéance</th><th class="num">Montant</th><th class="num">Déjà réglé</th><th class="num">Reste dû</th><th></th></tr></thead><tbody>
-          ${f.factures.sort((a, b) => a.ech.localeCompare(b.ech)).map((x) => x.manuel ? `<tr>${S.dt.tous ? `<td>${esc(socNom(x.sid))}</td>` : ""}<td colspan="2"><i>Solde saisi au ${frDate(x.sd.au)}, pas encore justifié par des factures</i></td><td>${frDate(x.ech)}${x.retard > 0 ? ` <span class="chip bad">+${x.retard} j</span>` : ""}<div class="small muted">calculée</div></td>
+        ${ouvert ? `<tr><td colspan="10" style="background:var(--soft)"><table><thead><tr>${S.dt.tous ? "<th>Société</th>" : ""}<th>Facture</th><th>Date</th><th>Échéance</th><th class="num">Montant</th><th class="num">Déjà réglé</th><th class="num">Reste dû</th><th></th></tr></thead><tbody>
+          ${[...f.factures.filter((x) => x.manuel), ...(f.toutes || []).map((c) => { const du = Math.max(0, Math.round(montantFacture(c) - payeAu(c, jour))), ech = echeanceDe(c); return { c, du, ech, retard: du ? Math.round((new Date(jour) - new Date(ech)) / 86400000) : 0 }; })].sort((a, b) => (b.du > 0) - (a.du > 0) || (a.du ? a.ech.localeCompare(b.ech) : (b.c ? b.c.date : "").localeCompare(a.c ? a.c.date : ""))).map((x) => x.manuel ? `<tr>${S.dt.tous ? `<td>${esc(socNom(x.sid))}</td>` : ""}<td colspan="2"><i>Solde saisi au ${frDate(x.sd.au)}, pas encore justifié par des factures</i></td><td>${frDate(x.ech)}${x.retard > 0 ? ` <span class="chip bad">+${x.retard} j</span>` : ""}<div class="small muted">calculée</div></td>
             <td class="num">${F(num(x.sd.montant))}</td><td class="num">${f.solde && (f.solde.justif + f.solde.regle) ? F(f.solde.justif + f.solde.regle) : "—"}</td><td class="num"><b>${F(x.du)}</b></td>
             <td>${S.admin && !S.dt.tous ? `<button class="link" data-dtps="${esc(f.cle)}">Enregistrer un paiement</button>` : ""}</td></tr>` : `<tr>${S.dt.tous ? `<td>${esc(socNom(x.c.societe))}</td>` : ""}<td>${esc(x.c.numero || "sans n°")}${x.c.fichier ? ` <button class="link" data-dtv="${esc(x.c.fichier)}">voir</button>` : ""}</td><td>${frDate(x.c.date)}</td>
             <td>${frDate(x.ech)}${x.retard > 0 ? ` <span class="chip bad">+${x.retard} j</span>` : ""}${x.c.echeance ? "" : '<div class="small muted">calculée</div>'}</td>
-            <td class="num">${F(montantFacture(x.c))}</td><td class="num">${payeAu(x.c, jour) ? F(payeAu(x.c, jour)) : "—"}</td><td class="num"><b>${F(x.du)}</b></td>
-            <td>${S.admin ? `<button class="link" data-dtp="${esc(x.c.id)}">Enregistrer un paiement</button>` : ""}</td></tr>`).join("")}
+            <td class="num">${F(montantFacture(x.c))}</td><td class="num">${payeAu(x.c, jour) ? F(payeAu(x.c, jour)) : "—"}</td><td class="num"><b>${x.du ? F(x.du) : "—"}</b></td>
+            <td>${x.du ? (S.admin ? `<button class="link" data-dtp="${esc(x.c.id)}">Enregistrer un paiement</button>` : '<span class="chip warn">À payer</span>') : htmlPaiement(x.c, false)}</td></tr>`).join("")}
         </tbody></table></td></tr>` : ""}`; }).join("")}
     </tbody></table></div>
     ${S.admin && !S.dt.tous ? `<div class="row" style="flex-wrap:wrap"><input id="dtNouv" placeholder="Nom du fournisseur à suivre" style="width:16em"><button id="dtAjF">+ Ajouter le fournisseur</button><span class="small muted">Un fournisseur suivi reste affiché même sans dette. Un fournisseur retiré réapparaît tant qu'il a des factures impayées.</span></div>` : ""}
