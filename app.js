@@ -1616,7 +1616,7 @@ function renderCaisse(v) {
     <div class="tbl-wrap"><table><thead><tr><th>Date</th><th>Fournisseur</th><th>Catégorie</th><th class="num">HT</th><th>Paiement</th><th></th></tr></thead><tbody>
     ${ch.map((c) => `<tr><td>${esc(frDate(c.date))}</td><td>${esc(c.fournisseur || "")}${c.note ? `<div class="small muted">${esc(c.note)}</div>` : ""}</td><td class="small">${esc(catLib(c.categorie))}${!catVariable(c.categorie) && c.periodeDebut ? `<div class="muted">${esc(frDate(c.periodeDebut))} → ${esc(frDate(c.periodeFin))}</div>` : ""}</td><td class="num">${F(num(c.ht))}${(c.historique || []).length ? `<div class="small muted" title="Modifiée ${c.historique.length} fois">modifiée</div>` : ""}</td>
       <td>${htmlPaiement(c, true)}</td>
-      <td class="row" style="gap:6px;flex-wrap:nowrap">${c.fichier ? `<button class="link" data-facv="${esc(c.fichier)}">Voir</button>` : ""}<button class="link" data-face="${esc(c.id)}">Modifier</button>${S.admin ? `<button class="link" data-facx="${esc(c.id)}" title="Retire la facture des calculs ; le fichier reste aux archives">Annuler</button>` : ""}</td></tr>`).join("") || `<tr><td colspan="6" class="muted">Aucune facture pour ce mois.</td></tr>`}
+      <td class="row" style="gap:6px;flex-wrap:nowrap">${c.fichier ? `<button class="link" data-facv="${esc(c.fichier)}">Voir</button>` : ""}<button class="link" data-face="${esc(c.id)}">Modifier</button>${peutSupprimerFacture(c) ? `<button class="link" data-facx="${esc(c.id)}" title="Supprimer ou déplacer vers le bon restaurant">Supprimer</button>` : ""}</td></tr>`).join("") || `<tr><td colspan="6" class="muted">Aucune facture pour ce mois.</td></tr>`}
     </tbody></table></div>
   </div></div>`;
   lierCaisse(v, k, cx, tgc);
@@ -1704,15 +1704,34 @@ function lierCaisse(v, k, cx, tgc) {
     if (w) w.location = data.signedUrl; else location.assign(data.signedUrl);
   }));
   v.querySelectorAll("[data-face]").forEach((b) => (b.onclick = () => { S.facEdit = b.dataset.face; render(); }));
-  v.querySelectorAll("[data-facx]").forEach((b) => (b.onclick = async () => {
-    if (b.dataset.ok !== "1") { b.dataset.ok = "1"; b.textContent = "Confirmer ?"; return; }
-    const c = (S.gest.charges[S.soc] || []).find((x) => x.id === b.dataset.facx); if (!c) return;
-    try {
-      const m = { annulee: true, annuleeLe: new Date().toISOString(), annuleePar: S.profil.nom || "" };
-      await S.db.doc(`charges/${c.id}`).update(m); Object.assign(c, m);
-      toast("Facture annulée : retirée des calculs, le fichier reste aux archives."); render();
-    } catch (e) { toast("Annulation impossible : " + (e.message || e.code)); }
-  }));
+  v.querySelectorAll("[data-facx]").forEach((b) => (b.onclick = () => { const c = (S.gest.charges[S.soc] || []).find((x) => x.id === b.dataset.facx); if (c) ouvrirSuppressionFacture(c); }));
+}
+/* Suppression d'une facture déposée par erreur : déplacement vers le bon restaurant, suppression définitive (tracée en base), ou annulation gardée aux archives */
+const peutSupprimerFacture = (c) => !c.annulee && (S.admin || (!(c.paiements || []).length && c.le && Date.now() - new Date(c.le).getTime() < 7 * 86400000));
+function ouvrirSuppressionFacture(c) {
+  const autres = S.socs.filter((x) => x.id !== c.societe), nomS = (id) => { const x = S.socs.find((y) => y.id === id) || {}; return x.enseigne || ENSEIGNES[id] || x.nom || id; };
+  const dlg = document.createElement("div"); dlg.className = "modal-fond";
+  dlg.innerHTML = `<div class="panel modal" role="dialog" aria-label="Supprimer la facture"><h2>Supprimer cette facture ?</h2>
+    <p style="margin:0"><b>${esc(c.fournisseur || "Sans fournisseur")}</b>${c.numero ? ` · n° ${esc(c.numero)}` : ""} · ${frDate(c.date)} · ${F(num(c.ttc) || num(c.ht))} F · déposée sur <b>${esc(nomS(c.societe))}</b></p>
+    ${(c.paiements || []).length ? '<p class="small" style="margin:0;color:var(--warn)">Attention : des paiements sont enregistrés sur cette facture.</p>' : ""}
+    ${autres.length ? `<fieldset class="pl-rj" style="margin:0"><legend><b>Elle concerne un autre restaurant</b></legend><div class="row" style="gap:8px;align-items:end;flex-wrap:wrap"><label class="grow">Restaurant concerné<select id="sf_soc">${autres.map((x) => `<option value="${esc(x.id)}">${esc(nomS(x.id))}</option>`).join("")}</select></label><button class="primary" id="sf_dep">Déplacer la facture</button></div>
+      <p class="small muted" style="margin:4px 0 0">La facture et son fichier passent sur le bon restaurant, sans rien ressaisir.</p></fieldset>` : `<p class="small muted" style="margin:0">Si elle concerne un autre restaurant, supprimez-la ici puis redéposez-la (ou prévenez le gérant).</p>`}
+    <fieldset class="pl-rj" style="margin:0"><legend><b>Erreur de saisie ou doublon</b></legend><label>Motif (facultatif)<input id="sf_motif" placeholder="ex. doublon, mauvais restaurant…"></label>
+      <button class="danger" id="sf_sup" style="margin-top:6px">Supprimer définitivement</button><p class="small muted" style="margin:4px 0 0">La facture disparaît de l'application. Une trace est conservée en base (qui, quand, pourquoi).</p></fieldset>
+    ${S.admin ? `<button class="link" id="sf_ann">Ou annuler en la gardant aux archives (retirée des calculs)</button>` : ""}
+    <div class="row"><button id="sf_ko">Fermer</button></div></div>`;
+  document.body.appendChild(dlg); const qs = (x) => dlg.querySelector(x), fermer = () => dlg.remove(); qs("#sf_ko").onclick = fermer;
+  const apres = (msg) => { fermer(); toast(msg); S.gest = { caisse: {}, charges: {}, charge: {} }; S.arch = null; if (S.dt) S.dt.data = null; render(); };
+  if (qs("#sf_dep")) qs("#sf_dep").onclick = async () => { const dest = qs("#sf_soc").value, bt = qs("#sf_dep"); bt.disabled = true; bt.textContent = "Déplacement…";
+    try { const m = { societe: dest, deplaceeDe: c.societe, deplaceeLe: new Date().toISOString(), deplaceePar: S.profil.nom || "" };
+      if (c.fichier) { const nouveau = c.fichier.replace(/^[^/]+\//, dest + "/"); const { error } = await S.sb.storage.from("factures").copy(c.fichier, nouveau); if (error && !/exists/i.test(error.message)) throw error; m.fichier = nouveau; }
+      await S.db.doc("charges/" + c.id).update(m); apres(`Facture déplacée vers ${nomS(dest)}.`);
+    } catch (e) { toast("Déplacement impossible : " + (e.message || e)); bt.disabled = false; bt.textContent = "Déplacer la facture"; } };
+  qs("#sf_sup").onclick = async () => { if (!confirm("Supprimer définitivement cette facture ?")) return;
+    const { error } = await S.sb.rpc("supprimer_facture", { p_id: c.id, p_motif: qs("#sf_motif").value.trim() || null });
+    if (error) { toast("Suppression impossible : " + error.message); return; } apres("Facture supprimée."); };
+  if (qs("#sf_ann")) qs("#sf_ann").onclick = async () => { try { const m = { annulee: true, annuleeLe: new Date().toISOString(), annuleePar: S.profil.nom || "" };
+      await S.db.doc(`charges/${c.id}`).update(m); apres("Facture annulée : retirée des calculs, le fichier reste aux archives."); } catch (e) { toast("Annulation impossible : " + (e.message || e.code)); } };
 }
 
 async function enregistrerModifFacture(c0, b, f) {
@@ -1772,7 +1791,7 @@ function renderArchivesCompta(v) {
       <label class="check small"><input type="checkbox" id="arAnn" ${F0.annulees ? "checked" : ""}> Afficher les annulées</label>
     </div>
     <div class="tbl-wrap"><table><thead><tr><th>Date</th><th>Restaurant</th><th>Fournisseur</th><th>N°</th><th>Catégorie</th><th class="num">HT</th><th class="num">TTC</th><th>Paiement</th><th>Déposée par</th><th></th></tr></thead><tbody>
-    ${liste.map((c) => `<tr${c.annulee ? ' class="muted"' : ""}><td>${esc(frDate(c.date))}</td><td class="small">${esc(nomSoc(c.societe))}</td><td>${esc(c.fournisseur || "")}${c.annulee ? ' <span class="chip">annulée</span>' : ""}</td><td class="small">${esc(c.numero || "")}</td><td class="small">${esc(catLib(c.categorie))}</td><td class="num">${F(num(c.ht))}</td><td class="num">${c.ttc ? F(num(c.ttc)) : ""}</td><td>${c.annulee ? "" : htmlPaiement(c, false)}</td><td class="small">${esc(c.par || "")}<div class="muted">${esc(frDate((c.le || "").slice(0, 10)))}</div></td><td class="row" style="gap:6px;flex-wrap:nowrap">${c.fichier ? `<button class="link" data-arv="${esc(c.fichier)}">Ouvrir</button>` : '<span class="small muted">sans fichier</span>'}${c.annulee ? "" : `<button class="link" data-are="${esc(c.id)}">Modifier</button>`}</td></tr>`).join("") || `<tr><td colspan="10" class="muted">Aucune facture pour ces critères.</td></tr>`}
+    ${liste.map((c) => `<tr${c.annulee ? ' class="muted"' : ""}><td>${esc(frDate(c.date))}</td><td class="small">${esc(nomSoc(c.societe))}</td><td>${esc(c.fournisseur || "")}${c.annulee ? ' <span class="chip">annulée</span>' : ""}</td><td class="small">${esc(c.numero || "")}</td><td class="small">${esc(catLib(c.categorie))}</td><td class="num">${F(num(c.ht))}</td><td class="num">${c.ttc ? F(num(c.ttc)) : ""}</td><td>${c.annulee ? "" : htmlPaiement(c, false)}</td><td class="small">${esc(c.par || "")}<div class="muted">${esc(frDate((c.le || "").slice(0, 10)))}</div></td><td class="row" style="gap:6px;flex-wrap:nowrap">${c.fichier ? `<button class="link" data-arv="${esc(c.fichier)}">Ouvrir</button>` : '<span class="small muted">sans fichier</span>'}${c.annulee ? "" : `<button class="link" data-are="${esc(c.id)}">Modifier</button>`}${peutSupprimerFacture(c) ? `<button class="link" data-arx="${esc(c.id)}">Supprimer</button>` : ""}</td></tr>`).join("") || `<tr><td colspan="10" class="muted">Aucune facture pour ces critères.</td></tr>`}
     <tr><td colspan="5"><b>Total (${liste.filter((c) => !c.annulee).length} facture(s))</b></td><td class="num"><b>${F(tot.ht)}</b></td><td class="num"><b>${F(tot.ttc)}</b></td><td colspan="3"></td></tr>
     </tbody></table></div>
     ${sansFichier ? `<p class="small muted" style="margin:0">${sansFichier} facture(s) sans fichier joint : pensez à les déposer pour votre comptable.</p>` : ""}
@@ -1782,6 +1801,7 @@ function renderArchivesCompta(v) {
   $("#arMois").onchange = (e) => maj("mois", e.target.value); $("#arCat").onchange = (e) => maj("cat", e.target.value);
   $("#arAnn").onchange = (e) => maj("annulees", e.target.checked);
   let tm; $("#arTxt").oninput = (e) => { clearTimeout(tm); tm = setTimeout(() => { maj("txt", e.target.value); const i = $("#arTxt"); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 350); };
+  v.querySelectorAll("[data-arx]").forEach((b) => (b.onclick = () => { const c = S.arch.liste.find((x) => x.id === b.dataset.arx); if (c) ouvrirSuppressionFacture(c); }));
   v.querySelectorAll("[data-are]").forEach((b) => (b.onclick = () => {
     const c = (S.arch.liste || []).find((x) => x.id === b.dataset.are); if (!c) return;
     const mois = (c.periodeDebut && !catVariable(c.categorie) ? c.periodeDebut : c.date || S.mois).slice(0, 7);
