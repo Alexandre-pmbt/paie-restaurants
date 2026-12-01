@@ -3548,6 +3548,16 @@ function ouvrirRapportBanque() {
   recharger();
 }
 
+/* Détection d'une nouvelle version publiée : bandeau « Mettre à jour » */
+(function surveillerVersion() {
+  const cur = ((document.querySelector('script[src*="app.js?v="]') || {}).src || "").split("v=")[1]; if (!cur) return;
+  const verifier = async () => { try { const r = await fetch(`index.html?t=${Date.now()}`, { cache: "no-store" }); const t = await r.text(); const m = t.match(/app\.js\?v=([0-9a-z]+)/);
+    if (m && m[1] !== cur && !document.getElementById("majDispo")) { const d = document.createElement("div"); d.id = "majDispo";
+      d.style.cssText = "position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:9999;background:#1d1d1b;color:#fff;padding:10px 14px;border-radius:10px;box-shadow:0 4px 18px rgba(0,0,0,.3);display:flex;gap:12px;align-items:center;font-size:14px";
+      d.innerHTML = 'Une nouvelle version du logiciel est disponible. <button style="background:#f2c230;color:#111;border:0;border-radius:6px;padding:6px 12px;font-weight:600;cursor:pointer">Mettre à jour</button>';
+      d.querySelector("button").onclick = () => { location.href = location.pathname + "?maj=" + m[1]; }; document.body.appendChild(d); } } catch (e) { /* hors ligne */ } };
+  setTimeout(verifier, 5000); setInterval(verifier, 3 * 60 * 1000); document.addEventListener("visibilitychange", () => { if (!document.hidden) verifier(); });
+})();
 if (!window.supabase || !window.SUPABASE_URL || /REMPLACER/.test(window.SUPABASE_URL + window.SUPABASE_ANON_KEY)) {
   ecran(`<h2>Site non configuré</h2><p style="margin:0">Le site n'est pas encore relié à sa base de données. Complétez le fichier <b>supabase-config.js</b> (guide, étape 4).</p>`);
 } else {
