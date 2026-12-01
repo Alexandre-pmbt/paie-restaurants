@@ -1754,6 +1754,7 @@ function renderArchivesCompta(v) {
   const socs = S.socs.map((x) => x.id), nomSoc = (id) => { const x = S.socs.find((y) => y.id === id) || {}; return x.enseigne || ENSEIGNES[id] || x.nom || id; };
   const annees = [...new Set(S.arch.liste.map((c) => (c.date || "").slice(0, 4)).filter(Boolean))].sort().reverse();
   const F0 = S.archF || (S.archF = { soc: S.soc || "", annee: annees[0] || String(new Date().getFullYear()), mois: "", cat: "", txt: "", annulees: false });
+  F0.soc = S.soc || "";
   const liste = S.arch.liste.filter((c) => socs.includes(c.societe) && (!F0.soc || c.societe === F0.soc) && (!F0.annee || (c.date || "").startsWith(F0.annee))
     && (!F0.mois || (c.date || "").slice(5, 7) === F0.mois) && (!F0.cat || c.categorie === F0.cat) && (F0.annulees || !c.annulee)
     && (!F0.txt || `${c.fournisseur} ${c.numero} ${c.note}`.toLowerCase().includes(F0.txt.toLowerCase())))
@@ -1764,7 +1765,6 @@ function renderArchivesCompta(v) {
   v.innerHTML = `<div class="panel"><div class="row"><h2 class="grow">Archives comptables</h2><button id="arZip">Télécharger les fichiers (ZIP)</button><button id="arXlsx">Export Excel</button></div>
     <p class="small muted" style="margin:0">Toutes les factures déposées, avec leur fichier d'origine. Elles sont conservées au moins 10 ans (durée légale des pièces comptables) : aucun fichier ne peut être supprimé avant ce délai. Une facture annulée reste archivée.</p>
     <div class="row" style="flex-wrap:wrap">
-      <select id="arSoc" aria-label="Restaurant">${S.admin || socs.length > 1 ? opt("", "Tous les restaurants", F0.soc) : ""}${S.socs.map((x) => opt(x.id, nomSoc(x.id), F0.soc)).join("")}</select>
       <select id="arAn" aria-label="Année">${opt("", "Toutes les années", F0.annee)}${annees.map((a) => opt(a, a, F0.annee)).join("")}</select>
       <select id="arMois" aria-label="Mois">${opt("", "Tous les mois", F0.mois)}${["01","02","03","04","05","06","07","08","09","10","11","12"].map((m) => opt(m, moisLib(`2000-${m}`).replace(/ 2000/, "").toLowerCase(), F0.mois)).join("")}</select>
       <select id="arCat" aria-label="Catégorie">${opt("", "Toutes catégories", F0.cat)}${CATEGORIES.map(([k, l]) => opt(k, l, F0.cat)).join("")}</select>
@@ -1778,7 +1778,7 @@ function renderArchivesCompta(v) {
     ${sansFichier ? `<p class="small muted" style="margin:0">${sansFichier} facture(s) sans fichier joint : pensez à les déposer pour votre comptable.</p>` : ""}
   </div>`;
   const maj = (k, val) => { F0[k] = val; render(); };
-  $("#arSoc").onchange = (e) => maj("soc", e.target.value); $("#arAn").onchange = (e) => maj("annee", e.target.value);
+  $("#arAn").onchange = (e) => maj("annee", e.target.value);
   $("#arMois").onchange = (e) => maj("mois", e.target.value); $("#arCat").onchange = (e) => maj("cat", e.target.value);
   $("#arAnn").onchange = (e) => maj("annulees", e.target.checked);
   let tm; $("#arTxt").oninput = (e) => { clearTimeout(tm); tm = setTimeout(() => { maj("txt", e.target.value); const i = $("#arTxt"); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 350); };
