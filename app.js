@@ -14,14 +14,14 @@ function defaultMois() { const d = new Date(); d.setDate(1); d.setMonth(d.getMon
 S.mois = store.get("paie.mois") || defaultMois();
 $("#selMois").value = S.mois;
 
-const TABS_ADMIN = [["rentab", "Rentabilité"], ["caisse", "Caisse & factures"], ["dettes", "Dettes fournisseurs"], ["stock", "Stock"], ["bons", "Bons cadeaux"], ["archives", "Archives comptables"], ["planning", "Planning"], ["saisie", "Saisie du mois"], ["bulletins", "Bulletins"], ["contrats", "Contrats"], ["cafat", "CAFAT"], ["salaries", "Salariés"], ["societe", "Société"], ["equipe", "Équipe"]];
+const TABS_ADMIN = [["rentab", "Rentabilité"], ["caisse", "Caisse & factures"], ["dettes", "Dettes fournisseurs"], ["stock", "Stock"], ["bons", "Bons cadeaux"], ["archives", "Archives comptables"], ["comptable", "Espace comptable"], ["planning", "Planning"], ["saisie", "Saisie du mois"], ["bulletins", "Bulletins"], ["contrats", "Contrats"], ["cafat", "CAFAT"], ["salaries", "Salariés"], ["societe", "Société"], ["equipe", "Équipe"]];
 const TABS_RESP = [["planning", "Planning"], ["saisie", "Saisie du mois"], ["caisse", "Caisse & factures"], ["bons", "Bons cadeaux"], ["dettes", "Dettes fournisseurs"], ["stock", "Stock"], ["archives", "Archives comptables"]];
 function renderTabs() {
-  let tabs = S.admin ? TABS_ADMIN : TABS_RESP;
+  let tabs = S.admin ? TABS_ADMIN : S.compta ? TABS_COMPTA : TABS_RESP;
   const sd = typeof socDoc === "function" ? socDoc() : null;
-  if (sd && sd.horsPaie) { tabs = tabs.filter(([k]) => ["rentab", "caisse", "dettes", "stock", "bons", "archives", "societe", "equipe"].includes(k)); if (!tabs.some(([k]) => k === S.tab)) S.tab = tabs[0][0]; }
+  if (sd && sd.horsPaie) { tabs = tabs.filter(([k]) => ["rentab", "caisse", "dettes", "stock", "bons", "archives", "comptable", "societe", "equipe", "cpt_ca", "cpt_recap", "cpt_dem"].includes(k)); if (!tabs.some(([k]) => k === S.tab)) S.tab = tabs[0][0]; }
   $("#tabs").innerHTML = tabs.map(([k, l]) => `<button role="tab" data-tab="${k}" aria-selected="${S.tab === k}">${l}</button>`).join("");
-  $("#tabs").onclick = (e) => { const b = e.target.closest("[data-tab]"); if (!b) return; S.tab = b.dataset.tab; S.confirm = null; S.cfData = {}; S.cloCache = {}; S.gest = { caisse: {}, charges: {}, charge: {} }; S.arch = null; S.stk = null; S.facEdit = null; if (S.dt) S.dt.data = null; render(); renderTabs(); };
+  $("#tabs").onclick = (e) => { const b = e.target.closest("[data-tab]"); if (!b) return; S.tab = b.dataset.tab; S.confirm = null; S.cfData = {}; S.cloCache = {}; S.gest = { caisse: {}, charges: {}, charge: {} }; S.arch = null; S.stk = null; S.facEdit = null; if (S.dt) S.dt.data = null; if (S.cpt) S.cpt.cache = {}; render(); renderTabs(); };
 }
 
 const socDoc = () => S.socs.find((x) => x.id === S.soc);
@@ -32,6 +32,7 @@ function resub() {
   S.unsub.forEach((u) => u()); S.unsub = [];
   if (!S.db || !S.soc) { render(); return; }
   S.saisie = null; S.ajust = {}; S.cloture = null; S.parsed = null; S.sel = null; S.saisieOk = false;
+  if (S.compta) { render(); return; }
   S.unsub.push(S.db.doc("saisies/" + cle()).onSnapshot((d) => { const nv = d.exists ? d.data() : null; S.saisieOk = true;
     if (S.pl && S.pl.dirty && S.saisie) { if (nv) { nv.planning = S.saisie.planning; nv.shifts = S.saisie.shifts; nv.postes = S.saisie.postes; nv.planningAuto = S.saisie.planningAuto; } else { render(); return; } }
     S.saisie = nv; render(); }, err));
@@ -154,6 +155,8 @@ function renderVue() {
   if (S.admin) store.set("paie.tab", S.tab);
   if (S.admin && S.tab === "equipe") return renderEquipe(v);
   if (!S.socs.length) { if (S.admin) return renderDemarrage(v); v.innerHTML = `<div class="empty">Aucune société ne vous est attribuée pour l'instant. Demandez au gérant de vous donner accès.</div>`; return; }
+  if (S.compta) return renderCompta(v);
+  if (S.admin && S.tab === "comptable") return renderEspaceComptable(v);
   if (S.tab === "saisie") return renderSaisie(v);
   if (S.tab === "planning") return renderPlanning(v);
   if (S.tab === "dettes") return renderDettes(v);
@@ -1120,7 +1123,7 @@ function genMdp() {
   const a = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789"; const r = new Uint32Array(12); crypto.getRandomValues(r);
   return Array.from(r, (x) => a[x % a.length]).join("");
 }
-const ROLES = { admin: "Gérant", responsable: "Responsable", inactif: "Désactivé" };
+const ROLES = { admin: "Gérant", responsable: "Responsable", comptable: "Comptable (cabinet)", inactif: "Désactivé" };
 /* ---- Signature personnelle (table « signatures », lisible uniquement par son titulaire) ---- */
 S.sig = null; S.signer = true;
 async function chargerSignature() {
@@ -1194,10 +1197,10 @@ function renderEquipe(v) {
     <div class="panel"><div class="row"><h2 class="grow">Comptes d'accès</h2><button id="addUser">Créer un compte</button></div>
       <div class="tbl-wrap"><table><thead><tr><th>Nom</th><th>Rôle</th><th>Sociétés</th></tr></thead><tbody>
       ${users.map((u) => `<tr class="click ${u.uid === S.selUser ? "sel" : ""}" data-uid="${esc(u.uid)}"><td>${esc(u.nom || "")}<div class="small muted">${esc(u.email || "")}</div></td>
-        <td><span class="chip ${u.role === "admin" ? "info" : u.role === "inactif" ? "bad" : "ok"}">${ROLES[u.role] || esc(u.role)}</span></td>
+        <td><span class="chip ${u.role === "admin" ? "info" : u.role === "inactif" ? "bad" : u.role === "comptable" ? "warn" : "ok"}">${ROLES[u.role] || esc(u.role)}</span></td>
         <td class="small">${u.role === "admin" ? "Toutes" : esc((u.societes || []).map((id) => (S.socs.find((s) => s.id === id) || {}).nom || id).join(", "))}</td></tr>`).join("")}
       </tbody></table></div>
-      <p class="small muted" style="margin:0">Le responsable d'un restaurant dépose le planning et saisit les repas et acomptes de sa ou ses sociétés. Il ne voit ni les salaires, ni les bulletins, ni les contrats.</p>
+      <p class="small muted" style="margin:0">Le comptable (cabinet) consulte en lecture seule les factures, le chiffre d'affaires, la paie clôturée et le récapitulatif mensuel de ses sociétés, et peut vous poser des questions. Le responsable d'un restaurant dépose le planning et saisit les repas et acomptes de sa ou ses sociétés. Il ne voit ni les salaires, ni les bulletins, ni les contrats.</p>
     </div>
     <div class="panel">
     ${S.nouveauCompte ? `<h2>Compte créé</h2>
@@ -1210,8 +1213,8 @@ function renderEquipe(v) {
       <form class="form" id="userForm">
         <label>Nom et prénom<input name="nom" id="u_nom" required></label>
         <label>Adresse e-mail<input name="email" id="u_email" type="email" required></label>
-        <label>Rôle<select name="role" id="u_role"><option value="responsable">Responsable de restaurant</option><option value="admin">Gérant (accès complet)</option></select></label>
-        <div style="grid-column:1/-1"><div class="small muted">Sociétés accessibles (responsable)</div><div class="row">${socBoxes("nu", [])}</div></div>
+        <label>Rôle<select name="role" id="u_role"><option value="responsable">Responsable de restaurant</option><option value="comptable">Comptable (cabinet, lecture seule)</option><option value="admin">Gérant (accès complet)</option></select></label>
+        <div style="grid-column:1/-1"><div class="small muted">Sociétés accessibles (responsable ou comptable)</div><div class="row">${socBoxes("nu", [])}</div></div>
         <div class="row" style="grid-column:1/-1"><button class="primary" type="submit">Créer le compte</button><button type="button" id="cancelUser">Annuler</button></div>
       </form>` :
     sel ? `<h2>${esc(sel.nom || sel.email)}</h2>
@@ -1219,7 +1222,7 @@ function renderEquipe(v) {
         <label>Nom et prénom<input name="nom" id="ue_nom" value="${esc(sel.nom || "")}"></label>
         <label>Adresse e-mail<input id="ue_email" value="${esc(sel.email || "")}" disabled></label>
         <label>Rôle<select name="role" id="ue_role" ${sel.uid === S.profil.uid ? "disabled" : ""}>${Object.entries(ROLES).map(([k, l]) => `<option value="${k}" ${sel.role === k ? "selected" : ""}>${l}</option>`).join("")}</select></label>
-        <div style="grid-column:1/-1"><div class="small muted">Sociétés accessibles (responsable)</div><div class="row">${socBoxes("ue", sel.societes)}</div></div>
+        <div style="grid-column:1/-1"><div class="small muted">Sociétés accessibles (responsable ou comptable)</div><div class="row">${socBoxes("ue", sel.societes)}</div></div>
         <div class="row" style="grid-column:1/-1"><button class="primary" type="submit">Enregistrer</button><button type="button" id="resetMdp">Envoyer un lien de mot de passe</button></div>
       </form>
       ${sel.uid === S.profil.uid ? `<p class="small muted" style="margin:0">Vous ne pouvez pas modifier votre propre rôle.</p>` : `<p class="small muted" style="margin:0">Pour retirer l'accès à quelqu'un, passez son rôle à « Désactivé ».</p>`}` :
@@ -1236,7 +1239,7 @@ function renderEquipe(v) {
     e.preventDefault();
     const nom = uf.elements.nom.value.trim(), email = uf.elements.email.value.trim().toLowerCase(), role = uf.elements.role.value;
     const societes = [...uf.querySelectorAll('input[name="soc"]:checked')].map((x) => x.value);
-    if (role === "responsable" && !societes.length) { toast("Cochez au moins une société pour un responsable."); return; }
+    if ((role === "responsable" || role === "comptable") && !societes.length) { toast("Cochez au moins une société pour ce compte."); return; }
     const btn = uf.querySelector('button[type="submit"]'); btn.disabled = true;
     const pwd = genMdp();
     try {
@@ -1387,12 +1390,13 @@ async function demarrerSession(u) {
     $("#out").onclick = sortir; return;
   }
   arreterAbonnements();
-  S.profil = { uid: u.id, ...p.data() }; S.admin = S.profil.role === "admin";
+  S.profil = { uid: u.id, ...p.data() }; S.admin = S.profil.role === "admin"; S.compta = S.profil.role === "comptable";
   chargerSignature();
-  S.tab = S.admin ? (store.get("paie.tab") || "bulletins") : "saisie";
+  S.tab = S.admin ? (store.get("paie.tab") || "bulletins") : S.compta ? "archives" : "saisie";
   $("#ctx").hidden = false; $("#tabs").hidden = false; $("#userbox").hidden = false;
-  $("#who").textContent = `${S.profil.nom || u.email} · ${S.admin ? "Gérant" : "Responsable"}`;
+  $("#who").textContent = `${S.profil.nom || u.email} · ${S.admin ? "Gérant" : S.compta ? "Comptable" : "Responsable"}`;
   renderTabs(); $("#view").innerHTML = `<div class="empty">Chargement…</div>`;
+  if (S.compta) setTimeout(() => journalAcces("connexion", (S.profil.societes || []).join(", ")), 1500);
   const majSocs = () => {
     S.socs.sort((a, b) => (a.ordre ?? 9) - (b.ordre ?? 9) || (a.nom || "").localeCompare(b.nom || ""));
     const saved = store.get("paie.soc"); const prev = S.soc;
@@ -1707,7 +1711,7 @@ function lierCaisse(v, k, cx, tgc) {
   v.querySelectorAll("[data-facx]").forEach((b) => (b.onclick = () => { const c = (S.gest.charges[S.soc] || []).find((x) => x.id === b.dataset.facx); if (c) ouvrirSuppressionFacture(c); }));
 }
 /* Suppression d'une facture déposée par erreur : déplacement vers le bon restaurant, suppression définitive (tracée en base), ou annulation gardée aux archives */
-const peutSupprimerFacture = (c) => !c.annulee && (S.admin || (!(c.paiements || []).length && c.le && Date.now() - new Date(c.le).getTime() < 7 * 86400000));
+const peutSupprimerFacture = (c) => !c.annulee && !S.compta && (S.admin || (!(c.paiements || []).length && c.le && Date.now() - new Date(c.le).getTime() < 7 * 86400000));
 function ouvrirSuppressionFacture(c) {
   const autres = S.socs.filter((x) => x.id !== c.societe), nomS = (id) => { const x = S.socs.find((y) => y.id === id) || {}; return x.enseigne || ENSEIGNES[id] || x.nom || id; };
   const dlg = document.createElement("div"); dlg.className = "modal-fond";
@@ -1781,7 +1785,7 @@ function renderArchivesCompta(v) {
   const tot = liste.reduce((a, c) => { if (!c.annulee) { a.ht += num(c.ht); a.ttc += num(c.ttc); } return a; }, { ht: 0, ttc: 0 });
   const sansFichier = liste.filter((c) => !c.fichier).length;
   const opt = (val, lib, cur) => `<option value="${esc(val)}" ${val === cur ? "selected" : ""}>${esc(lib)}</option>`;
-  v.innerHTML = `<div class="panel"><div class="row"><h2 class="grow">Archives comptables</h2><button id="arZip">Télécharger les fichiers (ZIP)</button><button id="arXlsx">Export Excel</button></div>
+  v.innerHTML = `<div class="panel"><div class="row"><h2 class="grow">${S.compta ? `Factures · ${esc(nomSoc(S.soc))}` : "Archives comptables"}</h2><button id="arZip">Télécharger les fichiers (ZIP)</button><button id="arXlsx">Export Excel</button></div>
     <p class="small muted" style="margin:0">Toutes les factures déposées, avec leur fichier d'origine. Elles sont conservées au moins 10 ans (durée légale des pièces comptables) : aucun fichier ne peut être supprimé avant ce délai. Une facture annulée reste archivée.</p>
     <div class="row" style="flex-wrap:wrap">
       <select id="arAn" aria-label="Année">${opt("", "Toutes les années", F0.annee)}${annees.map((a) => opt(a, a, F0.annee)).join("")}</select>
@@ -1791,7 +1795,7 @@ function renderArchivesCompta(v) {
       <label class="check small"><input type="checkbox" id="arAnn" ${F0.annulees ? "checked" : ""}> Afficher les annulées</label>
     </div>
     <div class="tbl-wrap"><table><thead><tr><th>Date</th><th>Restaurant</th><th>Fournisseur</th><th>N°</th><th>Catégorie</th><th class="num">HT</th><th class="num">TTC</th><th>Paiement</th><th>Déposée par</th><th></th></tr></thead><tbody>
-    ${liste.map((c) => `<tr${c.annulee ? ' class="muted"' : ""}><td>${esc(frDate(c.date))}</td><td class="small">${esc(nomSoc(c.societe))}</td><td>${esc(c.fournisseur || "")}${c.annulee ? ' <span class="chip">annulée</span>' : ""}</td><td class="small">${esc(c.numero || "")}</td><td class="small">${esc(catLib(c.categorie))}</td><td class="num">${F(num(c.ht))}</td><td class="num">${c.ttc ? F(num(c.ttc)) : ""}</td><td>${c.annulee ? "" : htmlPaiement(c, false)}</td><td class="small">${esc(c.par || "")}<div class="muted">${esc(frDate((c.le || "").slice(0, 10)))}</div></td><td class="row" style="gap:6px;flex-wrap:nowrap">${c.fichier ? `<button class="link" data-arv="${esc(c.fichier)}">Ouvrir</button>` : '<span class="small muted">sans fichier</span>'}${c.annulee ? "" : `<button class="link" data-are="${esc(c.id)}">Modifier</button>`}${peutSupprimerFacture(c) ? `<button class="link" data-arx="${esc(c.id)}">Supprimer</button>` : ""}</td></tr>`).join("") || `<tr><td colspan="10" class="muted">Aucune facture pour ces critères.</td></tr>`}
+    ${liste.map((c) => `<tr${c.annulee ? ' class="muted"' : ""}><td>${esc(frDate(c.date))}</td><td class="small">${esc(nomSoc(c.societe))}</td><td>${esc(c.fournisseur || "")}${c.annulee ? ' <span class="chip">annulée</span>' : ""}</td><td class="small">${esc(c.numero || "")}</td><td class="small">${esc(catLib(c.categorie))}</td><td class="num">${F(num(c.ht))}</td><td class="num">${c.ttc ? F(num(c.ttc)) : ""}</td><td>${c.annulee ? "" : htmlPaiement(c, false)}</td><td class="small">${esc(c.par || "")}<div class="muted">${esc(frDate((c.le || "").slice(0, 10)))}</div></td><td class="row" style="gap:6px;flex-wrap:nowrap">${c.fichier ? `<button class="link" data-arv="${esc(c.fichier)}">Ouvrir</button>` : '<span class="small muted">sans fichier</span>'}${c.annulee || S.compta ? "" : `<button class="link" data-are="${esc(c.id)}">Modifier</button>`}${peutSupprimerFacture(c) ? `<button class="link" data-arx="${esc(c.id)}">Supprimer</button>` : ""}${S.compta && !c.annulee ? `<button class="link" data-arq="${esc(c.id)}">Question</button>` : ""}</td></tr>`).join("") || `<tr><td colspan="10" class="muted">Aucune facture pour ces critères.</td></tr>`}
     <tr><td colspan="5"><b>Total (${liste.filter((c) => !c.annulee).length} facture(s))</b></td><td class="num"><b>${F(tot.ht)}</b></td><td class="num"><b>${F(tot.ttc)}</b></td><td colspan="3"></td></tr>
     </tbody></table></div>
     ${sansFichier ? `<p class="small muted" style="margin:0">${sansFichier} facture(s) sans fichier joint : pensez à les déposer pour votre comptable.</p>` : ""}
@@ -1802,6 +1806,7 @@ function renderArchivesCompta(v) {
   $("#arAnn").onchange = (e) => maj("annulees", e.target.checked);
   let tm; $("#arTxt").oninput = (e) => { clearTimeout(tm); tm = setTimeout(() => { maj("txt", e.target.value); const i = $("#arTxt"); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 350); };
   v.querySelectorAll("[data-arx]").forEach((b) => (b.onclick = () => { const c = S.arch.liste.find((x) => x.id === b.dataset.arx); if (c) ouvrirSuppressionFacture(c); }));
+  v.querySelectorAll("[data-arq]").forEach((b) => (b.onclick = () => { const c = S.arch.liste.find((x) => x.id === b.dataset.arq); if (c) nouvelleDemande({ type: "facture", id: c.id, lib: `Facture ${c.fournisseur || ""} n° ${c.numero || "—"} du ${frDate(c.date)} (${F(montantFacture(c))} F)` }); }));
   v.querySelectorAll("[data-are]").forEach((b) => (b.onclick = () => {
     const c = (S.arch.liste || []).find((x) => x.id === b.dataset.are); if (!c) return;
     const mois = (c.periodeDebut && !catVariable(c.categorie) ? c.periodeDebut : c.date || S.mois).slice(0, 7);
@@ -1811,18 +1816,18 @@ function renderArchivesCompta(v) {
   }));
   v.querySelectorAll("[data-arv]").forEach((b) => (b.onclick = async () => {
     const w = window.open("", "_blank");
-    const { data, error } = await S.sb.storage.from("factures").createSignedUrl(b.dataset.arv, 120);
+    const { data, error } = await S.sb.storage.from("factures").createSignedUrl(b.dataset.arv, 120); journalAcces("ouverture", b.dataset.arv.split("/").pop());
     if (error) { if (w) w.close(); toast("Ouverture impossible : " + error.message); return; }
     if (w) w.location = data.signedUrl; else location.assign(data.signedUrl);
   }));
   const titreSel = [F0.soc ? nomSoc(F0.soc) : "Tous", F0.annee || "toutes-annees", F0.mois].filter(Boolean).join("_");
   $("#arXlsx").onclick = () => {
-    const rows = liste.map((c) => ({ Date: frDate(c.date), Restaurant: nomSoc(c.societe), Fournisseur: c.fournisseur || "", "N° facture": c.numero || "", Catégorie: catLib(c.categorie), "Montant HT": num(c.ht), "Montant TTC": c.ttc ? num(c.ttc) : "", "Période": c.periodeDebut ? `${frDate(c.periodeDebut)} - ${frDate(c.periodeFin)}` : "", Statut: c.annulee ? "Annulée" : "", Paiement: c.annulee ? "" : etatPaiement(c).libelle, "Payée le": (c.paiements || []).map((x) => frDate(x.le)).join(", "), "Mode de paiement": [...new Set((c.paiements || []).map((x) => x.mode).filter(Boolean))].join(", "), "Reste dû": c.annulee ? "" : etatPaiement(c).reste, "Déposée par": c.par || "", "Déposée le": frDate((c.le || "").slice(0, 10)), Fichier: c.fichier ? c.fichier.split("/").pop().replace(/^\d+-/, "") : "" }));
+    const rows = liste.map((c) => ({ Date: frDate(c.date), Restaurant: nomSoc(c.societe), Fournisseur: c.fournisseur || "", "N° facture": c.numero || "", Catégorie: catLib(c.categorie), "Compte proposé": compteCat(c.categorie), "Montant HT": num(c.ht), "TGC": c.ttc ? num(c.ttc) - num(c.ht) : "", "Montant TTC": c.ttc ? num(c.ttc) : "", "Période": c.periodeDebut ? `${frDate(c.periodeDebut)} - ${frDate(c.periodeFin)}` : "", Statut: c.annulee ? "Annulée" : "", Paiement: c.annulee ? "" : etatPaiement(c).libelle, "Payée le": (c.paiements || []).map((x) => frDate(x.le)).join(", "), "Mode de paiement": [...new Set((c.paiements || []).map((x) => x.mode).filter(Boolean))].join(", "), "Reste dû": c.annulee ? "" : etatPaiement(c).reste, "Déposée par": c.par || "", "Déposée le": frDate((c.le || "").slice(0, 10)), Fichier: c.fichier ? c.fichier.split("/").pop().replace(/^\d+-/, "") : "" }));
     const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), "Factures");
-    enregistrerFichier(nomFichier(`Factures_${titreSel}.xlsx`), XLSX.write(wb, { type: "array", bookType: "xlsx" }));
+    enregistrerFichier(nomFichier(`Factures_${titreSel}.xlsx`), XLSX.write(wb, { type: "array", bookType: "xlsx" })); journalAcces("export", `journal des achats ${titreSel}`);
   };
   $("#arZip").onclick = async (e) => {
-    const b = e.target, avec = liste.filter((c) => c.fichier); if (!avec.length) { toast("Aucun fichier à télécharger."); return; }
+    const b = e.target, avec = liste.filter((c) => c.fichier); if (!avec.length) { toast("Aucun fichier à télécharger."); return; } journalAcces("téléchargement", `ZIP ${avec.length} factures ${titreSel}`);
     b.disabled = true; const z = new JSZip(); let n = 0;
     try {
       for (const c of avec) {
@@ -1920,11 +1925,16 @@ function renderRentab(v) {
   <div class="panel"><h2>Paramètres de calcul · ${esc(soc.enseigne || ENSEIGNES[soc.id] || soc.nom)}</h2>
     <div class="form" id="rbForm">
       <label>Logiciel de caisse<input name="caisse" value="${esc(soc.caisse || "")}" placeholder="Biborne, Izipass, Freebird…"></label>
-      <label>Taux de TGC sur les ventes (%)<input name="tauxTGC" type="number" step="0.1" value="${esc(soc.tauxTGC ?? "")}" placeholder="à vérifier avec votre comptable"></label>
+      <label>Taux de TGC moyen sur les ventes<input value="${soc.tauxTGC != null ? String(soc.tauxTGC).replace(".", ",") + " %" : "à renseigner ci-dessous"}" disabled title="Calculé d'après la ventilation TGC ci-dessous"></label>
       <label>Coût matière théorique (% du CA HT)<input name="tauxMatiere" type="number" step="0.1" value="${esc(soc.tauxMatiere ?? 30)}"></label>
       <label>Redevance franchise (% du CA HT)<input name="redevancePct" type="number" step="0.1" value="${esc(soc.redevancePct ?? "")}" placeholder="si non facturée à part"></label>
       <label>Coût du personnel mensuel (si hors logiciel de paie)<input name="masseManuelle" class="mt" data-num="1" inputmode="numeric" value="${esc(fmtMt(soc.masseManuelle))}" placeholder="${soc.horsPaie ? "obligatoire pour ce restaurant" : "laisser vide : repris de la paie"}"></label>
     </div>
+    <h3>TGC sur les ventes</h3>
+    <p class="small muted" style="margin:0">Note DSF : 6 % pour les repas (sur place et à emporter prêts à consommer), l'eau et les boissons chaudes · 22 % pour les boissons sucrées · 11 % pour l'alcool importé servi au repas, 22 % hors repas (bar). Indiquez la part estimée du CA de chaque catégorie (d'après les tickets Z) : elle sert au CA HT et au journal des ventes du comptable.</p>
+    <div class="tbl-wrap"><table id="tgcTab"><thead><tr><th>Catégorie de ventes</th><th class="num">Taux TGC (%)</th><th class="num">Part du CA (%)</th><th></th></tr></thead><tbody>
+    ${ventilationTGC(soc).map((x) => `<tr><td><input class="tg-lib" value="${esc(x.lib)}" style="width:100%"></td><td class="num"><select class="tg-taux">${[3, 6, 11, 22].map((t) => `<option ${num(x.taux) === t ? "selected" : ""}>${t}</option>`).join("")}</select></td><td class="num"><input class="tg-part" type="number" min="0" max="100" step="1" value="${num(x.part)}" style="width:5em;text-align:right"></td><td><button class="link tg-x">✕</button></td></tr>`).join("")}
+    </tbody></table></div><div class="row"><button class="link" id="tgAdd">+ Ajouter une catégorie</button><span class="small muted" id="tgSum"></span></div>
     <h3>Charges fixes récurrentes (montant mensuel)</h3>
     <div class="tbl-wrap"><table id="cfTab"><thead><tr><th>Libellé</th><th>Catégorie</th><th class="num">Montant par mois (F)</th><th></th></tr></thead><tbody>
     ${(soc.chargesFixes || []).map((x, i) => ligneCF(x, i)).join("")}
@@ -1935,9 +1945,16 @@ function renderRentab(v) {
   $("#rbBanque").onclick = ouvrirRapportBanque;
   $("#cfAdd").onclick = () => { const tb = $("#cfTab tbody"); tb.insertAdjacentHTML("beforeend", ligneCF({ lib: "", cat: "autres", montant: "" }, tb.children.length)); lierCF(); };
   lierCF();
+  const tgLier = () => { const lignes = [...document.querySelectorAll("#tgcTab tbody tr")], tot = lignes.reduce((a, tr) => a + num(tr.querySelector(".tg-part").value), 0), moy = lignes.reduce((a, tr) => a + num(tr.querySelector(".tg-part").value) * num(tr.querySelector(".tg-taux").value), 0) / 100;
+    $("#tgSum").innerHTML = `Total des parts : <b style="color:${tot === 100 ? "inherit" : "var(--bad)"}">${tot} %</b> · taux moyen ${String(Math.round(moy * 100) / 100).replace(".", ",")} %`;
+    document.querySelectorAll("#tgcTab .tg-part, #tgcTab .tg-taux").forEach((i) => (i.oninput = i.onchange = tgLier)); document.querySelectorAll("#tgcTab .tg-x").forEach((b) => (b.onclick = () => { b.closest("tr").remove(); tgLier(); })); };
+  $("#tgAdd").onclick = () => { $("#tgcTab tbody").insertAdjacentHTML("beforeend", `<tr><td><input class="tg-lib" placeholder="ex. Boissons sucrées" style="width:100%"></td><td class="num"><select class="tg-taux">${[3, 6, 11, 22].map((t) => `<option ${t === 6 ? "selected" : ""}>${t}</option>`).join("")}</select></td><td class="num"><input class="tg-part" type="number" min="0" max="100" value="0" style="width:5em;text-align:right"></td><td><button class="link tg-x">✕</button></td></tr>`); tgLier(); };
+  tgLier();
   $("#rbSave").onclick = async () => {
     const f = $("#rbForm"), d = {};
-    for (const el of f.querySelectorAll("input")) d[el.name] = el.type === "number" || el.dataset.num ? (el.value === "" ? null : num(el.value)) : el.value.trim();
+    for (const el of f.querySelectorAll("input[name]")) d[el.name] = el.type === "number" || el.dataset.num ? (el.value === "" ? null : num(el.value)) : el.value.trim();
+    const tg = [...document.querySelectorAll("#tgcTab tbody tr")].map((tr) => ({ lib: tr.querySelector(".tg-lib").value.trim() || "Ventes", taux: num(tr.querySelector(".tg-taux").value), part: num(tr.querySelector(".tg-part").value) })).filter((x) => x.part > 0);
+    if (tg.length) { const tot = tg.reduce((a, x) => a + x.part, 0); if (Math.abs(tot - 100) > 0.5) { toast(`Les parts de CA de la TGC doivent faire 100 % (actuellement ${tot} %).`); return; } d.tgcVentilation = tg; d.tauxTGC = Math.round(tg.reduce((a, x) => a + x.part * x.taux, 0)) / 100; }
     d.chargesFixes = [...document.querySelectorAll("#cfTab tbody tr")].map((tr) => ({ lib: tr.querySelector(".cf-lib").value.trim(), cat: tr.querySelector(".cf-cat").value, montant: num(tr.querySelector(".cf-mt").value) })).filter((x) => x.lib || x.montant);
     try { await S.db.doc("societes/" + S.soc).update(d); toast("Paramètres enregistrés."); }
     catch (e) { toast("Enregistrement refusé : " + (e.message || e.code)); }
@@ -2952,6 +2969,158 @@ function ouvrirBon(soc, n) {
   if (qs("#b_dv")) qs("#b_dv").onclick = () => { if (!confirm("Annuler la vente ? Le bon redevient « en stock ».")) return; agir((x) => { (x.historique = x.historique || []).push({ le: new Date().toISOString(), par, action: "vente annulée", vente: x.vente }); delete x.vente; delete x.expire; x.statut = "stock"; }, "Vente annulée."); };
   dlg.querySelectorAll("[data-bcu]").forEach((bt) => (bt.onclick = () => { if (!confirm("Supprimer ce décaissement ?")) return; const i = Number(bt.dataset.bcu); agir((x) => { const u = x.utilisations.splice(i, 1)[0]; (x.historique = x.historique || []).push({ le: new Date().toISOString(), par, action: "décaissement supprimé", u }); }, "Décaissement supprimé."); }));
 }
+
+/* ---------- Espace comptable : factures, chiffre d'affaires, paie, récapitulatif mensuel, questions ---------- */
+const TABS_COMPTA = [["archives", "Factures"], ["cpt_ca", "Chiffre d'affaires"], ["cpt_paie", "Paie"], ["cpt_recap", "Récapitulatif mensuel"], ["cpt_dem", "Questions"]];
+const COMPTES_CAT = { marchandises: "601 Achats de matières premières", emballages: "6026 Emballages", redevance: "651 Redevances de franchise", loyer: "6132 Locations immobilières", energie: "6061 Fournitures non stockables (eau, énergie)", telecom: "626 Frais postaux et télécommunications", entretien: "615 Entretien et réparations", assurance: "616 Primes d'assurance", honoraires: "6226 Honoraires", banque: "627 Services bancaires", interets: "6611 Intérêts des emprunts", credit: "164 Emprunts (capital) / 6611 intérêts", communication: "623 Publicité", impots: "635 Impôts et taxes", exterieur: "621 Personnel extérieur", autres: "628 Divers" };
+const compteCat = (k) => COMPTES_CAT[k] || "628 Divers";
+function journalAcces(action, detail) { if (!S.compta) return; try { S.sb.from("journal_acces").insert({ societe: S.soc, action, detail: detail || null }).then(() => {}, () => {}); } catch (e) { /* ignoré */ } }
+const ventilationTGC = (soc) => (Array.isArray(soc.tgcVentilation) && soc.tgcVentilation.length ? soc.tgcVentilation : (num(soc.tauxTGC) ? [{ lib: "Ventes", taux: num(soc.tauxTGC), part: 100 }] : []));
+function ventilerCA(soc, ttc) { const V = ventilationTGC(soc); if (!V.length) return { ht: ttc, tgc: 0, lignes: [], estime: true };
+  const lignes = V.map((x) => { const t = ttc * num(x.part) / 100, h = t / (1 + num(x.taux) / 100); return { lib: x.lib, taux: num(x.taux), part: num(x.part), ttc: t, ht: h, tgc: t - h }; });
+  return { ht: lignes.reduce((a, l) => a + l.ht, 0), tgc: lignes.reduce((a, l) => a + l.tgc, 0), lignes, estime: true }; }
+S.cpt = { cache: {} };
+function cptCharger(cle, fn) { const c = S.cpt.cache; if (cle in c) return c[cle]; c[cle] = undefined; fn().then((r) => { c[cle] = r; render(); }).catch((e) => { c[cle] = { erreur: e.message || String(e) }; render(); }); return undefined; }
+const cptCaisse = (soc, mois) => cptCharger(`caisse_${soc}_${mois}`, () => S.db.doc(`caisse/${soc}_${mois}`).get().then((d) => (d.exists ? d.data() : { jours: {} })));
+const cptCloture = (soc, mois) => cptCharger(`clo_${soc}_${mois}`, () => S.db.doc(`clotures/${soc}_${mois}`).get().then((d) => (d.exists ? d.data() : null)));
+const cptCloCompta = (soc, mois) => cptCharger(`cc_${soc}_${mois}`, () => S.db.doc(`compta/${soc}_${mois}`).get().then((d) => (d.exists ? d.data() : null)));
+const cptCharges = (soc) => cptCharger(`ch_${soc}`, () => S.db.collection("charges").where("societe", "==", soc).get().then((q) => q.docs.map((d) => ({ id: d.id, ...d.data() }))));
+const cptDemandes = (soc) => cptCharger(`dem_${soc}`, () => S.db.collection("compta").where("societe", "==", soc).get().then((q) => q.docs.map((d) => ({ id: d.id, ...d.data() })).filter((x) => x.type === "demande")));
+const cptReset = () => { S.cpt.cache = {}; };
+const chargement = (v) => { v.innerHTML = '<div class="panel"><p class="muted">Chargement…</p></div>'; };
+function renderCompta(v) {
+  if (S.tab === "archives") return renderArchivesCompta(v);
+  if (S.tab === "cpt_ca") return renderComptaCA(v);
+  if (S.tab === "cpt_paie") return renderComptaPaie(v);
+  if (S.tab === "cpt_recap") return renderComptaRecap(v, false);
+  if (S.tab === "cpt_dem") return renderComptaDemandes(v);
+  S.tab = "archives"; renderTabs(); return renderArchivesCompta(v);
+}
+/* Chiffre d'affaires du mois, jour par jour */
+function renderComptaCA(v) {
+  const soc = socDoc(), cx = cptCaisse(soc.id, S.mois); if (cx === undefined) return chargement(v); if (cx && cx.erreur) { v.innerHTML = `<div class="panel">Lecture impossible : ${esc(cx.erreur)}</div>`; return; }
+  const jours = Object.keys(cx.jours || {}).filter((d) => d.startsWith(S.mois)).sort(), J = (d) => cx.jours[d] || {};
+  const tot = jours.reduce((a, d) => { const j = J(d); a.ttc += num(j.ttc); a.tk += num(j.tickets); a.borne += num(j.borne); a.uber += num(j.uber); a.dl += num(j.deliveroo); return a; }, { ttc: 0, tk: 0, borne: 0, uber: 0, dl: 0 });
+  const V = ventilerCA(soc, tot.ttc), Vt = ventilationTGC(soc);
+  v.innerHTML = `<div class="panel"><div class="row" style="flex-wrap:wrap"><h2 class="grow">Chiffre d'affaires · ${esc(nomEnseigneBon(soc))} · ${esc(moisLib(S.mois).toLowerCase())}</h2><button id="caX">Exporter le journal des ventes (Excel)</button></div>
+    <div class="kpis"><div class="kpi"><b>${F(tot.ttc)}</b><span>CA TTC du mois (F)</span></div><div class="kpi"><b>${F(V.ht)}</b><span>CA HT (F)</span></div><div class="kpi"><b>${F(V.tgc)}</b><span>TGC collectée (F)</span></div><div class="kpi"><b>${F(tot.tk)}</b><span>Tickets · ${jours.length} jour(s)</span></div></div>
+    <div class="tbl-wrap"><table><thead><tr><th>Ventilation TGC</th><th class="num">Part</th><th class="num">Taux</th><th class="num">TTC</th><th class="num">HT</th><th class="num">TGC</th></tr></thead><tbody>
+      ${V.lignes.map((l) => `<tr><td>${esc(l.lib)}</td><td class="num">${l.part} %</td><td class="num">${l.taux} %</td><td class="num">${F(l.ttc)}</td><td class="num">${F(l.ht)}</td><td class="num">${F(l.tgc)}</td></tr>`).join("") || '<tr><td colspan="6" class="muted">Taux de TGC non renseignés pour cette société.</td></tr>'}</tbody></table></div>
+    <p class="small muted" style="margin:0">Taux appliqués selon la note de la DSF sur la TGC en restauration : 6 % pour les repas (sur place et à emporter prêts à consommer), l'eau et les boissons chaudes ; 22 % pour les boissons sucrées ; 11 % pour l'alcool importé servi au repas, 22 % hors repas. La caisse ne transmet que le CA total : la répartition entre taux est une <b>estimation</b> à recouper avec la ventilation TGC des tickets Z.</p>
+    <div class="tbl-wrap"><table><thead><tr><th>Date</th><th class="num">Tickets</th><th class="num">Caisse / borne</th><th class="num">Uber Eats</th><th class="num">Deliveroo</th><th class="num">CA TTC</th><th class="num">CA HT</th><th>Source</th>${S.compta ? "<th></th>" : ""}</tr></thead><tbody>
+    ${jours.map((d) => { const j = J(d); return `<tr><td>${frDate(d)}</td><td class="num">${F(num(j.tickets))}</td><td class="num">${F(num(j.borne) || (num(j.ttc) - num(j.uber) - num(j.deliveroo)))}</td><td class="num">${num(j.uber) ? F(num(j.uber)) : ""}</td><td class="num">${num(j.deliveroo) ? F(num(j.deliveroo)) : ""}</td><td class="num"><b>${F(num(j.ttc))}</b></td><td class="num">${F(ventilerCA(soc, num(j.ttc)).ht)}</td><td class="small muted">${esc(j.source === "biborne" ? "Biborne" : j.source || "saisie")}</td>${S.compta ? `<td><button class="link" data-cq="${d}">Question</button></td>` : ""}</tr>`; }).join("") || `<tr><td colspan="9" class="muted">Aucun chiffre d'affaires enregistré pour ce mois.</td></tr>`}
+    ${jours.length ? `<tr class="total"><td>Total</td><td class="num">${F(tot.tk)}</td><td class="num">${F(tot.borne || tot.ttc - tot.uber - tot.dl)}</td><td class="num">${F(tot.uber)}</td><td class="num">${F(tot.dl)}</td><td class="num">${F(tot.ttc)}</td><td class="num">${F(V.ht)}</td><td></td>${S.compta ? "<td></td>" : ""}</tr>` : ""}
+    </tbody></table></div></div>`;
+  v.querySelectorAll("[data-cq]").forEach((b) => (b.onclick = () => nouvelleDemande({ type: "jour", id: b.dataset.cq, lib: `CA du ${frDate(b.dataset.cq)}` })));
+  $("#caX").onclick = () => { const rows = jours.map((d) => { const j = J(d), vv = ventilerCA(soc, num(j.ttc)); const r = { Date: frDate(d), Tickets: num(j.tickets), "Caisse / borne": num(j.borne) || num(j.ttc) - num(j.uber) - num(j.deliveroo), "Uber Eats": num(j.uber), Deliveroo: num(j.deliveroo), "CA TTC": num(j.ttc), "CA HT": Math.round(vv.ht), "TGC": Math.round(vv.tgc) };
+      vv.lignes.forEach((l) => { r[`HT ${l.taux} % (${l.lib})`] = Math.round(l.ht); r[`TGC ${l.taux} % (${l.lib})`] = Math.round(l.tgc); }); return r; });
+    const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), "Ventes");
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(Vt.map((x) => ({ "Catégorie": x.lib, "Taux TGC": x.taux + " %", "Part estimée du CA": x.part + " %" }))), "Taux TGC");
+    enregistrerFichier(nomFichier(`Journal_ventes_${soc.id}_${S.mois}.xlsx`), XLSX.write(wb, { type: "array", bookType: "xlsx" })); journalAcces("export", `journal des ventes ${S.mois}`); };
+}
+/* Paie : uniquement les mois clôturés */
+function renderComptaPaie(v) {
+  const soc = socDoc(), clo = cptCloture(soc.id, S.mois); if (clo === undefined) return chargement(v);
+  if (clo && clo.erreur) { v.innerHTML = `<div class="panel">Lecture impossible : ${esc(clo.erreur)}</div>`; return; }
+  if (soc.horsPaie) { v.innerHTML = `<div class="panel empty">La paie de ${esc(nomEnseigneBon(soc))} n'est pas gérée dans ce logiciel.</div>`; return; }
+  if (!clo) { v.innerHTML = `<div class="panel"><h2>Paie · ${esc(moisLib(S.mois).toLowerCase())}</h2><p class="muted" style="margin:0">La paie de ce mois n'est pas encore clôturée. Les bulletins apparaîtront ici dès la clôture par le gérant. Changez de mois en haut de l'écran pour consulter un mois clôturé.</p></div>`; return; }
+  const res = clo.bulletins || [], tot = res.reduce((a, { b }) => ({ brut: a.brut + b.brut, ts: a.ts + (b.ts || 0), tp: a.tp + (b.tp || 0), net: a.net + b.net, nap: a.nap + b.nap, cout: a.cout + b.cout }), { brut: 0, ts: 0, tp: 0, net: 0, nap: 0, cout: 0 });
+  v.innerHTML = `<div class="panel"><div class="row" style="flex-wrap:wrap"><h2 class="grow">Paie · ${esc(moisLib(S.mois).toLowerCase())}</h2><span class="chip info">Clôturée le ${esc(frDate(clo.le.slice(0, 10)))}</span>
+      <button class="primary" id="cpPdf">Bulletins (PDF)</button><button id="cpXls">Journal de paie (Excel)</button></div>
+    <div class="kpis"><div class="kpi"><b>${F(tot.brut)}</b><span>Brut total</span></div><div class="kpi"><b>${F(tot.ts)}</b><span>Cotisations salariales</span></div><div class="kpi"><b>${F(tot.tp)}</b><span>Cotisations patronales</span></div><div class="kpi"><b>${F(tot.nap)}</b><span>Net à payer</span></div><div class="kpi"><b>${F(tot.cout)}</b><span>Coût employeur</span></div></div>
+    <div class="tbl-wrap"><table><thead><tr><th>Salarié</th><th class="num">Brut</th><th class="num">Cot. salariales</th><th class="num">Net imposable</th><th class="num">Net à payer</th><th class="num">Cot. patronales</th><th class="num">Coût employeur</th></tr></thead><tbody>
+    ${res.map(({ s, b }) => `<tr><td>${esc(s.prenom)} ${esc(s.nom)}</td><td class="num">${F(b.brut)}</td><td class="num">${F(b.ts || 0)}</td><td class="num">${F(b.net)}</td><td class="num">${F(b.nap)}</td><td class="num">${F(b.tp || 0)}</td><td class="num">${F(b.cout)}</td></tr>`).join("")}
+    <tr class="total"><td>Total</td><td class="num">${F(tot.brut)}</td><td class="num">${F(tot.ts)}</td><td class="num">${F(tot.net)}</td><td class="num">${F(tot.nap)}</td><td class="num">${F(tot.tp)}</td><td class="num">${F(tot.cout)}</td></tr></tbody></table></div></div>`;
+  $("#cpPdf").onclick = () => { exporterPdf(res); journalAcces("téléchargement", `bulletins ${S.mois}`); };
+  $("#cpXls").onclick = () => { exporterRecap(res); journalAcces("export", `journal de paie ${S.mois}`); };
+}
+/* Récapitulatif mensuel (vu par le comptable et par le gérant) */
+function donneesRecap(soc) {
+  const cx = cptCaisse(soc.id, S.mois), ch = cptCharges(soc.id), clo = soc.horsPaie ? null : cptCloture(soc.id, S.mois), cc = cptCloCompta(soc.id, S.mois);
+  if ([cx, ch, clo, cc].some((x) => x === undefined)) return null;
+  const jours = Object.keys((cx && cx.jours) || {}).filter((d) => d.startsWith(S.mois)), ttc = jours.reduce((a, d) => a + num(cx.jours[d].ttc), 0), V = ventilerCA(soc, ttc);
+  const fact = (Array.isArray(ch) ? ch : []).filter((c) => !c.annulee && (c.date || "").startsWith(S.mois));
+  const parCat = {}; fact.forEach((c) => { const k = c.categorie || "autres", x = parCat[k] = parCat[k] || { n: 0, ht: 0, ttc: 0 }; x.n++; x.ht += num(c.ht); x.ttc += num(c.ttc) || num(c.ht); });
+  const paie = clo && clo.bulletins ? clo.bulletins.reduce((a, { b }) => ({ n: a.n + 1, brut: a.brut + b.brut, tp: a.tp + (b.tp || 0), nap: a.nap + b.nap, cout: a.cout + b.cout }), { n: 0, brut: 0, tp: 0, nap: 0, cout: 0 }) : null;
+  const apres = cc && cc.le ? fact.filter((c) => c.le && c.le > cc.le) : [];
+  return { ttc, V, jours: jours.length, fact, parCat, paie, clo, cc, apres, sansFichier: fact.filter((c) => !c.fichier).length };
+}
+function htmlRecap(soc, R) {
+  const tot = Object.values(R.parCat).reduce((a, x) => ({ n: a.n + x.n, ht: a.ht + x.ht, ttc: a.ttc + x.ttc }), { n: 0, ht: 0, ttc: 0 });
+  return `<h3 style="margin:6px 0">Chiffre d'affaires</h3><table><tbody><tr><td>CA TTC (${R.jours} jour(s))</td><td class="num"><b>${F(R.ttc)}</b></td></tr><tr><td>CA HT</td><td class="num">${F(R.V.ht)}</td></tr><tr><td>TGC collectée (estimée)</td><td class="num">${F(R.V.tgc)}</td></tr>
+      ${R.V.lignes.map((l) => `<tr><td class="small muted">dont ${esc(l.lib)} – ${l.taux} %</td><td class="num small">${F(l.ht)} HT · ${F(l.tgc)} TGC</td></tr>`).join("")}</tbody></table>
+    <h3 style="margin:10px 0 6px">Achats et charges (${tot.n} facture(s))</h3><table><thead><tr><th>Catégorie</th><th>Compte proposé</th><th class="num">Nb</th><th class="num">HT</th><th class="num">TGC</th><th class="num">TTC</th></tr></thead><tbody>
+      ${Object.entries(R.parCat).sort((a, b) => b[1].ht - a[1].ht).map(([k, x]) => `<tr><td>${esc(catLib(k))}</td><td class="small">${esc(compteCat(k))}</td><td class="num">${x.n}</td><td class="num">${F(x.ht)}</td><td class="num">${F(x.ttc - x.ht)}</td><td class="num">${F(x.ttc)}</td></tr>`).join("") || '<tr><td colspan="6" class="muted">Aucune facture ce mois-ci.</td></tr>'}
+      <tr class="total"><td colspan="3">Total</td><td class="num">${F(tot.ht)}</td><td class="num">${F(tot.ttc - tot.ht)}</td><td class="num">${F(tot.ttc)}</td></tr></tbody></table>
+    ${R.sansFichier ? `<p class="small" style="margin:4px 0 0;color:var(--warn)">${R.sansFichier} facture(s) sans fichier joint.</p>` : ""}
+    <h3 style="margin:10px 0 6px">Paie</h3>${soc.horsPaie ? '<p class="muted small" style="margin:0">Paie non gérée dans le logiciel.</p>' : R.paie ? `<table><tbody><tr><td>Bulletins</td><td class="num">${R.paie.n}</td></tr><tr><td>Salaires bruts</td><td class="num">${F(R.paie.brut)}</td></tr><tr><td>Cotisations patronales</td><td class="num">${F(R.paie.tp)}</td></tr><tr><td>Net à payer</td><td class="num">${F(R.paie.nap)}</td></tr><tr><td>Coût employeur total</td><td class="num"><b>${F(R.paie.cout)}</b></td></tr></tbody></table>` : '<p class="muted small" style="margin:0">Paie du mois pas encore clôturée.</p>'}`;
+}
+function renderComptaRecap(v, gerant) {
+  const soc = socDoc(), R = donneesRecap(soc); if (!R) return chargement(v);
+  const cc = R.cc;
+  v.innerHTML = `<div class="panel"><div class="row" style="flex-wrap:wrap;align-items:center"><h2 class="grow">Récapitulatif · ${esc(nomEnseigneBon(soc))} · ${esc(moisLib(S.mois).toLowerCase())}</h2>
+      ${cc ? `<span class="chip ok">Mois clôturé pour le comptable le ${frDate(cc.le.slice(0, 10))}</span>` : '<span class="chip warn">Mois pas encore clôturé par le gérant</span>'}
+      <button id="rcPrint">Imprimer</button>${gerant ? (cc ? '<button id="rcRouvrir">Rouvrir le mois</button>' : '<button class="primary" id="rcClore">Clôturer le mois pour le comptable</button>') : ""}</div>
+    ${R.apres.length ? `<div class="pl-couv warn"><b>${R.apres.length} facture(s) ajoutée(s) après la clôture</b><ul>${R.apres.map((c) => `<li>${esc(c.fournisseur || "")} n° ${esc(c.numero || "—")} du ${frDate(c.date)} · ${F(montantFacture(c))} F, déposée le ${frDate(c.le.slice(0, 10))}</li>`).join("")}</ul></div>` : ""}
+    <div id="rcCorps" class="tbl-wrap">${htmlRecap(soc, R)}</div></div>
+    ${gerant ? renderBlocGerantCompta(soc) : ""}`;
+  $("#rcPrint").onclick = () => { const w = window.open("", "_blank"); if (!w) return; w.document.write(`<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Récapitulatif ${esc(soc.nom)} ${S.mois}</title><style>body{font-family:system-ui,sans-serif;font-size:12px;margin:24px}table{border-collapse:collapse;width:100%;margin-bottom:8px}td,th{border-bottom:1px solid #ddd;padding:4px 6px;text-align:left}.num{text-align:right}.muted{color:#777}.small{font-size:11px}h1{font-size:18px}h3{font-size:14px}</style></head><body><h1>${esc(soc.nom)} – ${esc(nomEnseigneBon(soc))}<br><small>Récapitulatif comptable de ${esc(moisLib(S.mois).toLowerCase())}</small></h1>${htmlRecap(soc, R)}<p class="small muted">Édité le ${frDate(jourLocal())}${cc ? ` · mois clôturé le ${frDate(cc.le.slice(0, 10))}` : ""}</p><script>print()<\/script></body></html>`); w.document.close(); journalAcces("impression", `récapitulatif ${S.mois}`); };
+  if (gerant) lierBlocGerantCompta(v, soc, R);
+}
+/* Questions / pièces manquantes */
+function nouvelleDemande(cible) {
+  const dlg = document.createElement("div"); dlg.className = "modal-fond";
+  dlg.innerHTML = `<div class="panel modal" role="dialog" aria-label="Question au gérant"><h2>${cible ? "Pièce manquante ou question" : "Nouvelle question"}</h2>${cible ? `<p style="margin:0">Concerne : <b>${esc(cible.lib)}</b></p>` : ""}
+    <label>Type<select id="dm_t"><option value="piece">Pièce manquante</option><option value="question">Question</option><option value="erreur">Erreur à corriger</option></select></label>
+    <label>Message<textarea id="dm_m" rows="4" placeholder="ex. Il manque la facture originale, le montant HT ne correspond pas…"></textarea></label>
+    <div class="row"><button class="primary" id="dm_ok">Envoyer au gérant</button><button id="dm_ko">Annuler</button></div></div>`;
+  document.body.appendChild(dlg); dlg.querySelector("#dm_ko").onclick = () => dlg.remove();
+  dlg.querySelector("#dm_ok").onclick = async () => { const m = dlg.querySelector("#dm_m").value.trim(); if (!m) { toast("Écrivez votre message."); return; }
+    const id = `${S.soc}_dem_${Date.now()}`, d = { societe: S.soc, type: "demande", nature: dlg.querySelector("#dm_t").value, cible: cible || { type: "general", lib: `${moisLib(S.mois)}` }, mois: S.mois, message: m, par: S.profil.uid, parNom: S.profil.nom || S.profil.email || "", le: new Date().toISOString(), statut: "ouverte", echanges: [] };
+    try { await S.db.doc("compta/" + id).set(d); dlg.remove(); cptReset(); toast("Message envoyé au gérant."); render(); } catch (e) { toast("Envoi impossible : " + (e.message || e)); } };
+}
+const NATURES_DEM = { piece: "Pièce manquante", question: "Question", erreur: "Erreur à corriger" };
+function htmlDemandes(liste, gerant) {
+  if (!liste.length) return '<p class="muted" style="margin:0">Aucune question pour l\'instant.</p>';
+  return liste.sort((a, b) => (a.statut === "ouverte" ? 0 : 1) - (b.statut === "ouverte" ? 0 : 1) || b.le.localeCompare(a.le)).map((d) => `<div class="pl-rj" style="margin:6px 0">
+    <div class="row" style="align-items:center;gap:8px;flex-wrap:wrap"><span class="chip ${d.statut === "ouverte" ? "warn" : "ok"}">${d.statut === "ouverte" ? "En attente" : "Réglée"}</span><b>${esc(NATURES_DEM[d.nature] || "Question")}</b><span class="small muted">· ${esc((d.cible || {}).lib || "")} · ${esc(d.parNom || "")} le ${frDate(d.le.slice(0, 10))}</span></div>
+    <p style="margin:6px 0">${esc(d.message)}</p>
+    ${(d.echanges || []).map((e) => `<div class="small" style="margin:2px 0 2px 12px"><b>${esc(e.nom || "")}</b> <span class="muted">${frDate((e.le || "").slice(0, 10))}</span> : ${esc(e.texte)}</div>`).join("")}
+    ${(d.cible || {}).type === "facture" ? `<button class="link small" data-dmv="${esc(d.cible.id)}">Voir la facture</button>` : ""}
+    <div class="row" style="gap:6px;margin-top:4px"><input data-dmr="${esc(d.id)}" placeholder="Répondre…" style="flex:1"><button data-dmenv="${esc(d.id)}">Envoyer</button>${d.statut === "ouverte" ? `<button class="link" data-dmok="${esc(d.id)}">Marquer réglée</button>` : `<button class="link" data-dmre="${esc(d.id)}">Rouvrir</button>`}</div></div>`).join("");
+}
+function lierDemandes(v, liste) {
+  const maj = async (id, fn) => { const d = liste.find((x) => x.id === id); if (!d) return; const nv = { ...d }; delete nv.id; fn(nv); try { await S.db.doc("compta/" + id).set(nv); cptReset(); render(); } catch (e) { toast("Enregistrement impossible : " + (e.message || e)); } };
+  v.querySelectorAll("[data-dmenv]").forEach((b) => (b.onclick = () => { const i = v.querySelector(`[data-dmr="${b.dataset.dmenv}"]`), t = i.value.trim(); if (!t) return;
+    maj(b.dataset.dmenv, (d) => { (d.echanges = d.echanges || []).push({ nom: S.profil.nom || S.profil.email || "", role: S.compta ? "comptable" : "gérant", le: new Date().toISOString(), texte: t }); }); }));
+  v.querySelectorAll("[data-dmok]").forEach((b) => (b.onclick = () => maj(b.dataset.dmok, (d) => { d.statut = "reglee"; d.regleeLe = new Date().toISOString(); })));
+  v.querySelectorAll("[data-dmre]").forEach((b) => (b.onclick = () => maj(b.dataset.dmre, (d) => { d.statut = "ouverte"; })));
+  v.querySelectorAll("[data-dmv]").forEach((b) => (b.onclick = () => { const c = (cptCharges(S.soc) || []).find((x) => x.id === b.dataset.dmv); if (!c) { toast("Facture introuvable (supprimée ou déplacée)."); return; }
+    if (c.fichier) S.sb.storage.from("factures").createSignedUrl(c.fichier, 120).then(({ data, error }) => { if (error) toast(error.message); else window.open(data.signedUrl, "_blank"); }); else toast(`${c.fournisseur} n° ${c.numero || "—"} du ${frDate(c.date)} : pas de fichier joint.`); }));
+}
+function renderComptaDemandes(v) {
+  const dem = cptDemandes(S.soc), ch = cptCharges(S.soc); if (dem === undefined || ch === undefined) return chargement(v);
+  const liste = Array.isArray(dem) ? dem : [];
+  v.innerHTML = `<div class="panel"><div class="row"><h2 class="grow">Questions au gérant · ${esc(nomEnseigneBon(socDoc()))}</h2><button class="primary" id="dmNew">Nouvelle question</button></div>
+    <p class="small muted" style="margin:0">Pour une facture ou une journée de CA précise, utilisez le bouton « Question » sur la ligne concernée (onglets Factures et Chiffre d'affaires).</p>${htmlDemandes(liste, false)}</div>`;
+  $("#dmNew").onclick = () => nouvelleDemande(null); lierDemandes(v, liste);
+}
+/* Côté gérant : clôture pour le comptable, questions, journal des accès */
+function renderBlocGerantCompta(soc) {
+  const dem = cptDemandes(soc.id); const j = cptCharger(`jr_${soc.id}`, () => S.sb.from("journal_acces").select("*").eq("societe", soc.id).order("le", { ascending: false }).limit(40).then(({ data, error }) => { if (error) throw error; return data; }));
+  const comptables = (S.users || []).filter((u) => u.role === "comptable" && (u.societes || []).includes(soc.id));
+  const liste = Array.isArray(dem) ? dem : [];
+  return `<div class="panel"><h2>Questions du comptable${liste.filter((d) => d.statut === "ouverte").length ? ` <span class="chip warn">${liste.filter((d) => d.statut === "ouverte").length} en attente</span>` : ""}</h2>${dem === undefined ? '<p class="muted">Chargement…</p>' : htmlDemandes(liste, true)}</div>
+    <div class="panel"><h2>Accès comptable</h2>${comptables.length ? `<p style="margin:0">Comptes ayant accès à ${esc(nomEnseigneBon(soc))} : ${comptables.map((u) => `<b>${esc(u.nom || u.email)}</b> <span class="small muted">${esc(u.email || "")}</span>`).join(", ")}</p>` : `<p style="margin:0">Aucun comptable n'a encore accès à cette société. Créez son compte dans l'onglet <b>Équipe</b> avec le rôle « Comptable (cabinet) » et cochez les sociétés.</p>`}
+      <h3>Dernières actions</h3>${j === undefined ? '<p class="muted">Chargement…</p>' : Array.isArray(j) && j.length ? `<div class="tbl-wrap"><table><thead><tr><th>Date</th><th>Compte</th><th>Action</th></tr></thead><tbody>${j.map((x) => { const u = (S.users || []).find((y) => y.uid === x.uid) || {}; return `<tr><td class="small">${new Date(x.le).toLocaleString("fr-FR")}</td><td class="small">${esc(u.nom || u.email || "?")}</td><td class="small">${esc(x.action)}${x.detail ? " · " + esc(x.detail) : ""}</td></tr>`; }).join("")}</tbody></table></div>` : '<p class="muted small" style="margin:0">Aucune action enregistrée.</p>'}</div>`;
+}
+function lierBlocGerantCompta(v, soc, R) {
+  const cl = $("#rcClore"); if (cl) cl.onclick = async () => { if (!confirm(`Clôturer ${moisLib(S.mois).toLowerCase()} pour le comptable ? Il saura que les factures et le CA du mois sont complets.`)) return;
+    try { await S.db.doc(`compta/${soc.id}_${S.mois}`).set({ societe: soc.id, type: "cloture", mois: S.mois, le: new Date().toISOString(), par: S.profil.nom || "", nbFactures: R.fact.length, caTTC: Math.round(R.ttc) }); cptReset(); toast("Mois clôturé pour le comptable."); render(); } catch (e) { toast("Clôture impossible : " + (e.message || e)); } };
+  const ro = $("#rcRouvrir"); if (ro) ro.onclick = async () => { if (!confirm("Rouvrir le mois pour le comptable ?")) return; try { await S.db.doc(`compta/${soc.id}_${S.mois}`).delete(); cptReset(); render(); } catch (e) { toast("Impossible : " + (e.message || e)); } };
+  lierDemandes(v, Array.isArray(cptDemandes(soc.id)) ? cptDemandes(soc.id) : []);
+}
+function renderEspaceComptable(v) { return renderComptaRecap(v, true); }
 
 /* ---------- Dettes fournisseurs : factures à payer, échéances, paiements ---------- */
 const FOURN_SUIVIS = ["SERDIS", "NOUMEA SURGELES", "RABOT", "SULLIVAN", "BARGIBANT", "LE FROID", "GBNC", "NEWREST"];
