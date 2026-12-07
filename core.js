@@ -132,7 +132,6 @@ const PAIE = (() => {
       }
     }
     for (const j of jours) {
-      if (j.d < debM && reel) continue;
       ne += j.ne; mal += j.mal; if (feries.has(j.d)) fer += j.h;
       if (j.cp && dow(j.d) !== 0) cpJ++;
     }
@@ -143,7 +142,7 @@ const PAIE = (() => {
     const ss = fz("ss", 0);
     if (forces.length) notes.push("Heures saisies manuellement d'après les éléments transmis (elles remplacent celles du planning).");
     if (reel) {
-      const h = jours.filter((j) => j.d >= debM && j.d <= finM).reduce((a, j) => a + j.h, 0);
+      const h = jours.reduce((a, j) => a + j.h, 0);
       add("Heures travaillées (payées au réel)", th, h, null, r(h * th), { anc: true });
       if (mal && v.maintienMal) add("Maintien de salaire accident du travail (subrogation CAFAT)", th, mal, null, r(mal * th), { anc: true });
       notes.push(`Entrée ou sortie dans le mois : ${hh(h)} payées au réel.`);
@@ -180,10 +179,19 @@ const PAIE = (() => {
     if (pex) add("Prime exceptionnelle", pex, 1, null, pex);
     let finCdd = 0;
     if (s.contrat === "CDD" && s.sortie && s.sortie >= debM && s.sortie <= finM) {
-      const tot = (Number(s.brutAnterieur) || 0) + brut;
+      const tot = (Number(s.brutAnterieur) || 0) + (Number(v.brutPrecedent) || 0) + brut;
       const prec = r(tot * 0.05); add("Indemnité de fin de contrat (5 %)", tot, null, "5,0000", prec);
       const iccp = r((tot + prec) * 0.10); add("Indemnité compensatrice de congés payés (10 %)", tot + prec, null, "10,0000", iccp);
       finCdd = 1; notes.push("Fin de CDD : indemnités calculées sur le brut de tout le contrat (brut antérieur de la fiche + ce mois).");
+    } else if (s.sortie && s.sortie >= debM && s.sortie <= finM) {
+      /* Sortie d'un CDI : indemnité compensatrice des congés acquis et non pris (règle du dixième ou maintien, la plus favorable) */
+      const prec = Number(v.brutPrecedent) || 0, tot = (Number(s.brutAnterieur) || 0) + prec + brut;
+      const acqMois = reel ? Math.round(2.5 * Math.min(1, trav / Math.max(hebdo * 4.33, 1)) * 2) / 2 : 2.5;
+      const soldeJ = Math.max(0, (Number(s.cpSolde) || 0) + acqMois - (cpJ && !reel ? cpJ : 0));
+      const dixieme = (Number(s.cpSolde) || 0) > 0 ? 0 : r(tot * 0.10), maintien = r(soldeJ * baseM / 26), iccp = Math.max(dixieme, maintien);
+      if (iccp > 0) { add(dixieme >= maintien ? "Indemnité compensatrice de congés payés (1/10e)" : `Indemnité compensatrice de congés payés (${String(soldeJ).replace(".", ",")} j)`, dixieme >= maintien ? tot : r(baseM / 26), dixieme >= maintien ? null : soldeJ, dixieme >= maintien ? "10,0000" : null, iccp); finCdd = 1;
+        notes.push(`Sortie : indemnité compensatrice de congés payés calculée ${dixieme >= maintien ? `au dixième du brut depuis l'entrée (${fmt(tot)} F${prec ? `, dont ${fmt(prec)} F de mois précédents non clôturés` : ""})` : `au maintien de salaire (${String(soldeJ).replace(".", ",")} j)`}.`); }
+      if (!prec && !(Number(s.brutAnterieur) || 0) && s.entree && s.entree < debM) notes.push("Mois précédents non clôturés : indiquez leur brut dans « Brut des mois précédents non clôturés » pour une indemnité de congés exacte.");
     }
     // Cotisations
     const cot = []; let ts = 0, tp = 0;

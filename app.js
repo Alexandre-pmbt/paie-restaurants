@@ -361,7 +361,7 @@ function renderBulletins(v) {
   if (fa) fa.onsubmit = async (e) => {
     e.preventDefault(); const fd = new FormData(fa); const id = fa.dataset.id;
     const num = (k) => (fd.get(k) === "" ? undefined : Number(fd.get(k)));
-    const a = { maintienMal: fd.get("maintienMal") === "on" || undefined, primeExc: num("primeExc"), valeurJourCP: num("valeurJourCP"), assiduite: fd.get("assid") === "auto" ? null : fd.get("assid") === "oui",
+    const a = { maintienMal: fd.get("maintienMal") === "on" || undefined, primeExc: num("primeExc"), valeurJourCP: num("valeurJourCP"), brutPrecedent: fd.get("brutPrecedent") != null ? num("brutPrecedent") : undefined, assiduite: fd.get("assid") === "auto" ? null : fd.get("assid") === "oui",
       oa: num("oaMt") ? { lib: fd.get("oaLib") || "Opposition administrative", montant: num("oaMt") } : null,
       autres: num("autMt") ? [{ lib: fd.get("autLib") || "Retenue", montant: num("autMt") }] : [] };
     const force = {}; ["hc", "hs25", "hs50", "ne", "mal", "ss", "cpJ"].forEach((k) => { const x = num("f_" + k); if (x !== undefined) force[k] = x; });
@@ -382,6 +382,7 @@ function ajustPanel({ s, b }) {
       <label>Prime exceptionnelle (F)<input name="primeExc" id="aj_pex" type="number" step="1" value="${a.primeExc ?? ""}" ${clos ? "disabled" : ""}></label>
       <label>Prime d'assiduité<select name="assid" id="aj_assid" ${clos ? "disabled" : ""}><option value="auto" ${a.assiduite == null ? "selected" : ""}>Automatique (${b.assidAuto ? "oui" : "non"})</option><option value="oui" ${a.assiduite === true ? "selected" : ""}>Oui</option><option value="non" ${a.assiduite === false ? "selected" : ""}>Non</option></select></label>
       <label class="check" style="grid-column:1/-1"><input type="checkbox" name="maintienMal" ${a.maintienMal ? "checked" : ""} ${clos ? "disabled" : ""}> Arrêt pour <b>accident du travail</b> : maintenir le salaire pendant l'arrêt (les heures de maladie ne sont pas retirées ; la CAFAT rembourse l'entreprise par subrogation)</label>
+      ${s.sortie && s.sortie.slice(0, 7) === S.mois ? `<label>Brut des mois précédents non clôturés (F)<input name="brutPrecedent" type="number" step="1" value="${a.brutPrecedent ?? ""}" ${clos ? "disabled" : ""} title="Sert à l'indemnité de fin de contrat ou de congés payés quand les mois précédents ne sont pas clôturés dans le logiciel"></label>` : ""}
       <label>Valeur jour CP au dixième (F)<input name="valeurJourCP" id="aj_vj" type="number" step="0.01" value="${a.valeurJourCP ?? ""}" ${clos ? "disabled" : ""}></label>
       <label>Saisie / opposition : libellé<input name="oaLib" id="aj_oal" value="${esc(a.oa?.lib ?? "")}" ${clos ? "disabled" : ""}></label>
       <label>Saisie / opposition : montant (F)<input name="oaMt" id="aj_oam" type="number" step="1" value="${a.oa?.montant ?? ""}" ${clos ? "disabled" : ""}></label>
@@ -2335,8 +2336,10 @@ function lireCase(txt, defH) {
   const dur = (a, b) => (a === undefined ? null : Number(a) + (b ? Number(b) / 60 : 0));
   if ((m = t.match(/^(m|mal|maladie|am|arr[eê]t)\s*(?:(\d+(?:\.\d+)?)\s*h?\s*(\d{2})?)?$/))) { const x = dur(m[2], m[3]) ?? defH; return { ...res, txt: `MAL ${hTxt(x)}`, mal: x }; }
   if ((m = t.match(/^(abs|absent|absence|ne|nj)\s*(?:(\d+(?:\.\d+)?)\s*h?\s*(\d{2})?)?$/))) { const x = dur(m[2], m[3]) ?? defH; return { ...res, txt: `ABS ${hTxt(x)}`, ne: x }; }
+  let tt = t, extraNe = 0, extraMal = 0;
+  tt = tt.replace(/\b(abs|absent|ne|nj|mal|maladie|am)\s*(\d+(?:\.\d+)?)\s*h?\s*(\d{2})?/g, (x, k, h, mn) => { const v = Number(h) + (mn ? Number(mn) / 60 : 0); if (/^(mal|maladie|am)$/.test(k)) extraMal += v; else extraNe += v; return " "; });
   const re = /(\d{1,2})(?:[h:.](\d{2})?)?\s*(?:-|à|a)\s*(\d{1,2})(?:[h:.](\d{2})?)?/g; const plages = [];
-  while ((m = re.exec(t))) {
+  while ((m = re.exec(tt))) {
     const a = Number(m[1]) + Number(m[2] || 0) / 60; let b = Number(m[3]) + Number(m[4] || 0) / 60;
     if (a > 24 || b > 24) return { ...res, err: "Heure invalide" };
     if (b <= a) b += 24; plages.push([a, b]);
@@ -2344,7 +2347,7 @@ function lireCase(txt, defH) {
   if (plages.length) {
     const h = plages.reduce((s, [a, b]) => s + b - a, 0);
     const f = (x) => { x = x % 24; const mn = Math.round(x * 60); return `${Math.floor(mn / 60)}h${mn % 60 ? String(mn % 60).padStart(2, "0") : ""}`; };
-    return { ...res, txt: plages.map(([a, b]) => `${f(a)}-${f(b)}`).join(" "), h: Math.round(h * 100) / 100, plages };
+    return { ...res, txt: plages.map(([a, b]) => `${f(a)}-${f(b)}`).join(" ") + (extraNe ? ` ABS ${hTxt(extraNe)}` : "") + (extraMal ? ` MAL ${hTxt(extraMal)}` : ""), h: Math.round(h * 100) / 100, plages, ne: extraNe, mal: extraMal };
   }
   if ((m = t.match(/^(\d{1,2})\s*h\s*(\d{2})$/))) { const h = Number(m[1]) + Number(m[2]) / 60; return { ...res, txt: hTxt(h), h }; }
   if ((m = t.match(/^(\d+(?:\.\d+)?)\s*h?$/)) && Number(m[1]) <= 24) { const h = Number(m[1]); return { ...res, txt: hTxt(h), h }; }
