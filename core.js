@@ -145,11 +145,13 @@ const PAIE = (() => {
     if (reel) {
       const h = jours.filter((j) => j.d >= debM && j.d <= finM).reduce((a, j) => a + j.h, 0);
       add("Heures travaillées (payées au réel)", th, h, null, r(h * th), { anc: true });
+      if (mal && v.maintienMal) add("Maintien de salaire accident du travail (subrogation CAFAT)", th, mal, null, r(mal * th), { anc: true });
       notes.push(`Entrée ou sortie dans le mois : ${hh(h)} payées au réel.`);
     } else {
       add("Appointements mensuels", th, hm, null, baseM, { anc: true });
       if (ne) add("Heures non effectuées", th, ne, null, -r(ne * th), { anc: true });
-      if (mal) add("Absence maladie", th, mal, null, -r(mal * th), { anc: true });
+      if (mal) add(v.maintienMal ? "Absence accident du travail" : "Absence maladie", th, mal, null, -r(mal * th), { anc: true });
+      if (mal && v.maintienMal) add("Maintien de salaire accident du travail (subrogation CAFAT)", th, mal, null, r(mal * th), { anc: true });
       if (ss) add("Absence congés sans solde", th, ss, null, -r(ss * th), { anc: true });
       if (hc) add("Heures complémentaires", th, hc, null, r(hc * th), { anc: true });
       if (hs25) add("Heures supplémentaires à 25%", th, hs25, "125,0000", r(hs25 * th * 1.25), { anc: true });
@@ -170,7 +172,8 @@ const PAIE = (() => {
     if (anc) add("Prime d'ancienneté", baseAnc, null, n2(anc) + "00", r(baseAnc * anc / 100));
     const ans = ansRevolus(entree === "1900-01-01" ? debM : (s.ancienneteDepuis || entree), finM);
     if (ans >= 2 && !anc) notes.push(`${ans} ans d'ancienneté : prime d'ancienneté à mettre sur la fiche salarié.`);
-    const assidAuto = !s.sansAssiduite && !reel && !ne && !mal && !jours.some((j) => j.malJour);
+    if (mal && v.maintienMal) notes.push(`Accident du travail : ${hh(mal)} d'arrêt maintenues au salaire. Demandez à la CAFAT que les indemnités journalières soient versées à l'entreprise (subrogation) ; le jour de l'accident reste à la charge de l'employeur.`);
+    const assidAuto = !s.sansAssiduite && !reel && !ne && (v.maintienMal || (!mal && !jours.some((j) => j.malJour)));
     const assid = v.assiduite === true || v.assiduite === false ? v.assiduite : assidAuto;
     if (assid && soc.assiduite) add("Prime d'assiduité", soc.assiduite, 1, null, soc.assiduite);
     const pex = Number(v.primeExc) || 0;

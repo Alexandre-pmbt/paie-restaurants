@@ -361,7 +361,7 @@ function renderBulletins(v) {
   if (fa) fa.onsubmit = async (e) => {
     e.preventDefault(); const fd = new FormData(fa); const id = fa.dataset.id;
     const num = (k) => (fd.get(k) === "" ? undefined : Number(fd.get(k)));
-    const a = { primeExc: num("primeExc"), valeurJourCP: num("valeurJourCP"), assiduite: fd.get("assid") === "auto" ? null : fd.get("assid") === "oui",
+    const a = { maintienMal: fd.get("maintienMal") === "on" || undefined, primeExc: num("primeExc"), valeurJourCP: num("valeurJourCP"), assiduite: fd.get("assid") === "auto" ? null : fd.get("assid") === "oui",
       oa: num("oaMt") ? { lib: fd.get("oaLib") || "Opposition administrative", montant: num("oaMt") } : null,
       autres: num("autMt") ? [{ lib: fd.get("autLib") || "Retenue", montant: num("autMt") }] : [] };
     const force = {}; ["hc", "hs25", "hs50", "ne", "mal", "ss", "cpJ"].forEach((k) => { const x = num("f_" + k); if (x !== undefined) force[k] = x; });
@@ -381,6 +381,7 @@ function ajustPanel({ s, b }) {
     <form class="form" id="ajForm" data-id="${esc(s.id)}">
       <label>Prime exceptionnelle (F)<input name="primeExc" id="aj_pex" type="number" step="1" value="${a.primeExc ?? ""}" ${clos ? "disabled" : ""}></label>
       <label>Prime d'assiduité<select name="assid" id="aj_assid" ${clos ? "disabled" : ""}><option value="auto" ${a.assiduite == null ? "selected" : ""}>Automatique (${b.assidAuto ? "oui" : "non"})</option><option value="oui" ${a.assiduite === true ? "selected" : ""}>Oui</option><option value="non" ${a.assiduite === false ? "selected" : ""}>Non</option></select></label>
+      <label class="check" style="grid-column:1/-1"><input type="checkbox" name="maintienMal" ${a.maintienMal ? "checked" : ""} ${clos ? "disabled" : ""}> Arrêt pour <b>accident du travail</b> : maintenir le salaire pendant l'arrêt (les heures de maladie ne sont pas retirées ; la CAFAT rembourse l'entreprise par subrogation)</label>
       <label>Valeur jour CP au dixième (F)<input name="valeurJourCP" id="aj_vj" type="number" step="0.01" value="${a.valeurJourCP ?? ""}" ${clos ? "disabled" : ""}></label>
       <label>Saisie / opposition : libellé<input name="oaLib" id="aj_oal" value="${esc(a.oa?.lib ?? "")}" ${clos ? "disabled" : ""}></label>
       <label>Saisie / opposition : montant (F)<input name="oaMt" id="aj_oam" type="number" step="1" value="${a.oa?.montant ?? ""}" ${clos ? "disabled" : ""}></label>
