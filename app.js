@@ -47,9 +47,19 @@ function resub() {
 function err(e) { console.warn(e); toast("Lecture impossible : " + (e && e.message || "erreur")); }
 
 /* ---------- Calcul ---------- */
+/* Type de contrat et date de fin, affichés dans la liste des bulletins */
+function finContratHtml(s) {
+  const fiche = (S.tous || []).find((x) => x.id === s.id) || s; /* fiche à jour, même si le mois est clôturé */
+  const fin = fiche.sortie, type = fiche.contrat || "CDI";
+  if (!fin) return `<span class="small">${esc(type)}</span>`;
+  const deb = S.mois + "-01", finM = finMois();
+  if (fin >= deb && fin <= finM) return `<span class="chip bad" title="Dernier bulletin : solde de tout compte à préparer">${esc(type)} · sortie le ${frDate(fin)}</span>`;
+  const j = Math.round((new Date(fin + "T00:00:00Z") - new Date(finM + "T00:00:00Z")) / 86400000);
+  return `<span class="${j <= 31 ? "chip warn" : "small"}">${esc(type)} · fin le ${frDate(fin)}</span>`;
+}
 function actifsDuMois() {
   const deb = S.mois + "-01";
-  return S.salaries.filter((s) => s.statut !== "futur" && (!s.sortie || s.sortie >= deb) && (!s.entree || s.entree <= finMois()));
+  return S.salaries.filter((s) => s.statut !== "futur" && !(s.statut === "archive" && !s.sortie) && (!s.sortie || s.sortie >= deb) && (!s.entree || s.entree <= finMois()));
 }
 function finMois() { const [y, m] = S.mois.split("-").map(Number); return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10); }
 function varsPour(s) {
@@ -381,10 +391,10 @@ function renderBulletins(v) {
     </div>
     ${S.confirm ? `<div class="confirm"><span class="grow">${esc(S.confirm.msg)}</span><button id="cfNo">Annuler</button><button class="primary" id="cfYes">${esc(S.confirm.ok)}</button></div>` : ""}
     <div class="tbl-wrap"><table>
-      <thead><tr><th>Salarié</th><th class="num">Brut</th><th class="num">Net imposable</th><th class="num">Net à payer</th><th>À vérifier</th></tr></thead>
-      <tbody>${res.map(({ s, b }) => `<tr class="click ${s.id === S.sel ? "sel" : ""}" data-id="${esc(s.id)}"><td>${esc(s.civ || "")} ${esc(s.prenom)} ${esc(s.nom)}</td><td class="num">${F(b.brut)}</td><td class="num">${F(b.net)}</td><td class="num"><b>${F(b.nap)}</b></td>
+      <thead><tr><th>Salarié</th><th>Contrat</th><th class="num">Brut</th><th class="num">Net imposable</th><th class="num">Net à payer</th><th>À vérifier</th></tr></thead>
+      <tbody>${res.map(({ s, b }) => `<tr class="click ${s.id === S.sel ? "sel" : ""}" data-id="${esc(s.id)}"><td>${esc(s.civ || "")} ${esc(s.prenom)} ${esc(s.nom)}</td><td>${finContratHtml(s)}</td><td class="num">${F(b.brut)}</td><td class="num">${F(b.net)}</td><td class="num"><b>${F(b.nap)}</b></td>
         <td>${b.notes.length ? `<span class="chip warn">${b.notes.length} point${b.notes.length > 1 ? "s" : ""}</span>` : `<span class="chip ok">OK</span>`}</td></tr>`).join("")}
-      <tr class="total"><td>Total</td><td class="num">${F(tot.brut)}</td><td class="num">${F(tot.net)}</td><td class="num">${F(tot.nap)}</td><td></td></tr></tbody></table></div>
+      <tr class="total"><td>Total</td><td></td><td class="num">${F(tot.brut)}</td><td class="num">${F(tot.net)}</td><td class="num">${F(tot.nap)}</td><td></td></tr></tbody></table></div>
   </div>
   ${cur ? `<div class="split">${ajustPanel(cur)}${slipHtml(cur)}</div>` : ""}`;
   document.querySelectorAll("tr[data-id]").forEach((tr) => (tr.onclick = () => { S.sel = tr.dataset.id; render(); }));
