@@ -59,10 +59,47 @@ function varsPour(s) {
   for (const k of noms) if (sv[k]) { repas += Number(sv[k].repas) || 0; acompte += Number(sv[k].acompte) || 0; }
   return { repas, acompte, ...(S.ajust[s.id] || {}) };
 }
+/* Brut des mois non clôturés entre l'entrée (ou la dernière clôture) et le mois de sortie : calculé d'après leurs plannings */
+function moisEntre(a, b) { const out = []; let [y, m] = a.split("-").map(Number); for (;;) { const k = `${y}-${String(m).padStart(2, "0")}`; if (k >= b) break; out.push(k); m++; if (m > 12) { m = 1; y++; } } return out; }
+const moisSuivant = (m) => { let [y, mm] = m.split("-").map(Number); mm++; if (mm > 12) { mm = 1; y++; } return `${y}-${String(mm).padStart(2, "0")}`; };
+function brutMoisPrecedents(s) {
+  const debut = s.dernierMois && s.dernierMois >= (s.entree || "").slice(0, 7) ? moisSuivant(s.dernierMois) : (s.entree || "").slice(0, 7);
+  if (!debut || debut >= S.mois) return { pret: true, brut: 0, mois: [] };
+  S.precCache = S.precCache || {};
+  let brut = 0, pret = true; const mois = [];
+  for (const m of moisEntre(debut, S.mois)) {
+    const k = `${S.soc}_${m}`;
+    if (!(k in S.precCache)) {
+      S.precCache[k] = undefined;
+      Promise.all(["saisies", "ajustements", "clotures"].map((c) => S.db.doc(`${c}/${k}`).get())).then(([sa, aj, cl]) => { S.precCache[k] = { saisie: sa.exists ? sa.data() : null, ajust: aj.exists ? (aj.data().par || {}) : {}, clos: cl.exists }; render(); }).catch(() => { S.precCache[k] = null; render(); });
+    }
+    const d = S.precCache[k];
+    if (d === undefined) { pret = false; continue; }
+    if (!d || d.clos) continue; /* mois clôturé : déjà compté dans le brut antérieur de la fiche */
+    const noms = s.planningNoms && s.planningNoms.length ? s.planningNoms : [s.prenom];
+    const plan = d.saisie && d.saisie.planning ? PAIE.planPour(d.saisie.planning, noms) : null;
+    if (!plan && !(d.ajust[s.id] || {}).force) continue;
+    const sv = (d.saisie && d.saisie.variables) || {}; let repas = 0;
+    for (const n of noms.map(PAIE.normNom)) if (sv[n]) repas += Number(sv[n].repas) || 0;
+    const { brutPrecedent, ...aj } = d.ajust[s.id] || {};
+    const sf = { ...s, sortie: null };
+    const b = PAIE.calcul(socDoc(), sf, plan, { repas, ...aj }, m);
+    brut += b.brut; mois.push(m);
+  }
+  return { pret, brut: Math.round(brut), mois };
+}
 function calculer(s) {
   const soc = socDoc();
   const plan = S.saisie && S.saisie.planning ? PAIE.planPour(S.saisie.planning, s.planningNoms && s.planningNoms.length ? s.planningNoms : [s.prenom]) : null;
-  const b = PAIE.calcul(soc, s, plan, varsPour(s), S.mois);
+  const v = varsPour(s); let auto = null;
+  if (!S.cloture && s.sortie && s.sortie.slice(0, 7) === S.mois && (v.brutPrecedent === undefined || v.brutPrecedent === null || v.brutPrecedent === "")) {
+    auto = brutMoisPrecedents(s);
+    if (auto.brut) v.brutPrecedent = auto.brut;
+  }
+  const b = PAIE.calcul(soc, s, plan, v, S.mois);
+  if (!b.infos) b.infos = [];
+  if (auto && !auto.pret) b.infos.unshift("Chargement des mois précédents…");
+  else if (auto && auto.brut) b.infos.unshift(`Brut ${auto.mois.length > 1 ? "des mois" : "du mois"} de ${auto.mois.map((m) => moisLib(m).toLowerCase()).join(", ")} (non clôturé${auto.mois.length > 1 ? "s" : ""}) repris automatiquement d'après le planning : ${F(auto.brut)} F.`);
   if (!plan && !s.sansPlanning && !(S.ajust[s.id] || {}).force) b.notes.unshift("Absent du planning : salaire de base versé sans variable.");
   return b;
 }
@@ -376,13 +413,14 @@ function ajustPanel({ s, b }) {
   const a = S.ajust[s.id] || {}; const clos = !!S.cloture;
   return `<div class="panel">
     <h2>${esc(s.prenom)} ${esc(s.nom)}</h2>
-    ${b.notes.length ? `<ul class="alerts">${b.notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul>` : `<p class="small muted" style="margin:0">Rien à signaler sur ce bulletin.</p>`}
+    ${b.notes.length ? `<ul class="alerts">${b.notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul>` : `<p class="small muted" style="margin:0">Rien à vérifier sur ce bulletin.</p>`}
+    ${(b.infos || []).length ? `<ul class="small muted" style="margin:4px 0 0;padding-left:18px">${b.infos.map((n) => `<li>${esc(n)}</li>`).join("")}</ul>` : ""}
     <h3>Éléments du mois</h3>
     <form class="form" id="ajForm" data-id="${esc(s.id)}">
       <label>Prime exceptionnelle (F)<input name="primeExc" id="aj_pex" type="number" step="1" value="${a.primeExc ?? ""}" ${clos ? "disabled" : ""}></label>
       <label>Prime d'assiduité<select name="assid" id="aj_assid" ${clos ? "disabled" : ""}><option value="auto" ${a.assiduite == null ? "selected" : ""}>Automatique (${b.assidAuto ? "oui" : "non"})</option><option value="oui" ${a.assiduite === true ? "selected" : ""}>Oui</option><option value="non" ${a.assiduite === false ? "selected" : ""}>Non</option></select></label>
       <label class="check" style="grid-column:1/-1"><input type="checkbox" name="maintienMal" ${a.maintienMal ? "checked" : ""} ${clos ? "disabled" : ""}> Arrêt pour <b>accident du travail</b> : maintenir le salaire pendant l'arrêt (les heures de maladie ne sont pas retirées ; la CAFAT rembourse l'entreprise par subrogation)</label>
-      ${s.sortie && s.sortie.slice(0, 7) === S.mois ? `<label>Brut des mois précédents non clôturés (F)<input name="brutPrecedent" type="number" step="1" value="${a.brutPrecedent ?? ""}" ${clos ? "disabled" : ""} title="Sert à l'indemnité de fin de contrat ou de congés payés quand les mois précédents ne sont pas clôturés dans le logiciel"></label>` : ""}
+      ${s.sortie && s.sortie.slice(0, 7) === S.mois ? `<label>Brut des mois précédents non clôturés (F)<input name="brutPrecedent" type="number" step="1" value="${a.brutPrecedent ?? ""}" ${clos ? "disabled" : ""} placeholder="automatique" title="Vide : calculé automatiquement d'après les plannings des mois non clôturés. À remplir seulement pour corriger ce montant."></label>` : ""}
       <label>Valeur jour CP au dixième (F)<input name="valeurJourCP" id="aj_vj" type="number" step="0.01" value="${a.valeurJourCP ?? ""}" ${clos ? "disabled" : ""}></label>
       <label>Saisie / opposition : libellé<input name="oaLib" id="aj_oal" value="${esc(a.oa?.lib ?? "")}" ${clos ? "disabled" : ""}></label>
       <label>Saisie / opposition : montant (F)<input name="oaMt" id="aj_oam" type="number" step="1" value="${a.oa?.montant ?? ""}" ${clos ? "disabled" : ""}></label>

@@ -109,7 +109,7 @@ const PAIE = (() => {
     v = v || {};
     const [Y, M] = mois.split("-").map(Number);
     const debM = `${mois}-01`, finM = iso(new Date(Date.UTC(Y, M, 0)));
-    const lignes = []; const notes = []; let brut = 0, baseAnc = 0;
+    const lignes = []; const notes = []; const infos = []; let brut = 0, baseAnc = 0;
     const add = (lib, base, nb, taux, mt, opts = {}) => { lignes.push({ lib, base, nb, taux, mt }); if (!opts.horsBrut) brut += mt; if (opts.anc) baseAnc += mt; };
     const base = Number(s.base) || 0, hm = Number(s.heuresMois) || 169;
     const th = Math.max(base / hm, soc.smg);
@@ -182,7 +182,8 @@ const PAIE = (() => {
       const tot = (Number(s.brutAnterieur) || 0) + (Number(v.brutPrecedent) || 0) + brut;
       const prec = r(tot * 0.05); add("Indemnité de fin de contrat (5 %)", tot, null, "5,0000", prec);
       const iccp = r((tot + prec) * 0.10); add("Indemnité compensatrice de congés payés (10 %)", tot + prec, null, "10,0000", iccp);
-      finCdd = 1; notes.push("Fin de CDD : indemnités calculées sur le brut de tout le contrat (brut antérieur de la fiche + ce mois).");
+      finCdd = 1; infos.push(`Fin de CDD : indemnité de fin de contrat (5 %) et indemnité de congés payés (10 %) calculées sur le brut de tout le contrat (${fmt(tot)} F${Number(v.brutPrecedent) ? `, dont ${fmt(Number(v.brutPrecedent))} F des mois précédents non clôturés` : ""}).`);
+      if (!(Number(v.brutPrecedent) || 0) && !(Number(s.brutAnterieur) || 0) && s.entree && s.entree < debM) notes.push("Mois précédents non clôturés : indiquez leur brut dans « Brut des mois précédents non clôturés » pour des indemnités de fin de contrat exactes.");
     } else if (s.sortie && s.sortie >= debM && s.sortie <= finM) {
       /* Sortie d'un CDI : indemnité compensatrice des congés acquis et non pris (règle du dixième ou maintien, la plus favorable) */
       const prec = Number(v.brutPrecedent) || 0, tot = (Number(s.brutAnterieur) || 0) + prec + brut;
@@ -190,7 +191,7 @@ const PAIE = (() => {
       const soldeJ = Math.max(0, (Number(s.cpSolde) || 0) + acqMois - (cpJ && !reel ? cpJ : 0));
       const dixieme = (Number(s.cpSolde) || 0) > 0 ? 0 : r(tot * 0.10), maintien = r(soldeJ * baseM / 26), iccp = Math.max(dixieme, maintien);
       if (iccp > 0) { add(dixieme >= maintien ? "Indemnité compensatrice de congés payés (1/10e)" : `Indemnité compensatrice de congés payés (${String(soldeJ).replace(".", ",")} j)`, dixieme >= maintien ? tot : r(baseM / 26), dixieme >= maintien ? null : soldeJ, dixieme >= maintien ? "10,0000" : null, iccp); finCdd = 1;
-        notes.push(`Sortie : indemnité compensatrice de congés payés calculée ${dixieme >= maintien ? `au dixième du brut depuis l'entrée (${fmt(tot)} F${prec ? `, dont ${fmt(prec)} F de mois précédents non clôturés` : ""})` : `au maintien de salaire (${String(soldeJ).replace(".", ",")} j)`}.`); }
+        infos.push(`Sortie : indemnité compensatrice de congés payés calculée ${dixieme >= maintien ? `au dixième du brut depuis l'entrée (${fmt(tot)} F${prec ? `, dont ${fmt(prec)} F de mois précédents non clôturés` : ""})` : `au maintien de salaire (${String(soldeJ).replace(".", ",")} j)`}.`); }
       if (!prec && !(Number(s.brutAnterieur) || 0) && s.entree && s.entree < debM) notes.push("Mois précédents non clôturés : indiquez leur brut dans « Brut des mois précédents non clôturés » pour une indemnité de congés exacte.");
     }
     // Cotisations
@@ -216,7 +217,7 @@ const PAIE = (() => {
     // Congés
     const acq = finCdd ? 0 : (reel ? Math.round(2.5 * Math.min(1, trav / Math.max(hebdo * 4.33, 1)) * 2) / 2 : ss ? Math.round(2.5 * Math.max(0, 1 - ss / hm) * 2) / 2 : 2.5);
     const cp = { acquis: acq, pris: cpJ && !reel ? cpJ : 0, solde: finCdd ? 0 : (Number(s.cpSolde) || 0) + acq - (cpJ && !reel ? cpJ : 0), n1: Math.max((Number(s.cpN1) || 0) - cpN1, 0) };
-    return { lignes, brut, cot, ts, tp, net, apres, nap, cout: brut + tp, notes, cp, th, baseM, reel, assid, assidAuto, trav, repas, part };
+    return { lignes, brut, cot, ts, tp, net, apres, nap, cout: brut + tp, notes, infos, cp, th, baseM, reel, assid, assidAuto, trav, repas, part };
   }
 
   return { parsePlanning, planPour, calcul, normNom, fmt, n2, hh, r, ansRevolus };
