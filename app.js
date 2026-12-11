@@ -408,10 +408,10 @@ function renderBulletins(v) {
   if (fa) fa.onsubmit = async (e) => {
     e.preventDefault(); const fd = new FormData(fa); const id = fa.dataset.id;
     const num = (k) => (fd.get(k) === "" ? undefined : Number(fd.get(k)));
-    const a = { maintienMal: fd.get("maintienMal") === "on" || undefined, primeExc: num("primeExc"), valeurJourCP: num("valeurJourCP"), brutPrecedent: fd.get("brutPrecedent") != null ? num("brutPrecedent") : undefined, assiduite: fd.get("assid") === "auto" ? null : fd.get("assid") === "oui",
+    const a = { hsPayees: fd.get("hsPayees") === "on" || undefined, maintienMal: fd.get("maintienMal") === "on" || undefined, primeExc: num("primeExc"), valeurJourCP: num("valeurJourCP"), brutPrecedent: fd.get("brutPrecedent") != null ? num("brutPrecedent") : undefined, assiduite: fd.get("assid") === "auto" ? null : fd.get("assid") === "oui",
       oa: num("oaMt") ? { lib: fd.get("oaLib") || "Opposition administrative", montant: num("oaMt") } : null,
       autres: num("autMt") ? [{ lib: fd.get("autLib") || "Retenue", montant: num("autMt") }] : [] };
-    const force = {}; ["hc", "hs25", "hs50", "ne", "mal", "ss", "cpJ"].forEach((k) => { const x = num("f_" + k); if (x !== undefined) force[k] = x; });
+    const force = {}; ["hc", "hs25", "hs50", "ne", "mal", "ss", "cpJ", "recPris"].forEach((k) => { const x = num("f_" + k); if (x !== undefined) force[k] = x; });
     if (Object.keys(force).length) a.force = force;
     if ((S.ajust[id] || {}).forceNote) a.forceNote = S.ajust[id].forceNote;
     Object.keys(a).forEach((k) => a[k] === undefined && delete a[k]);
@@ -429,6 +429,7 @@ function ajustPanel({ s, b }) {
     <form class="form" id="ajForm" data-id="${esc(s.id)}">
       <label>Prime exceptionnelle (F)<input name="primeExc" id="aj_pex" type="number" step="1" value="${a.primeExc ?? ""}" ${clos ? "disabled" : ""}></label>
       <label>Prime d'assiduité<select name="assid" id="aj_assid" ${clos ? "disabled" : ""}><option value="auto" ${a.assiduite == null ? "selected" : ""}>Automatique (${b.assidAuto ? "oui" : "non"})</option><option value="oui" ${a.assiduite === true ? "selected" : ""}>Oui</option><option value="non" ${a.assiduite === false ? "selected" : ""}>Non</option></select></label>
+      <label class="check" style="grid-column:1/-1"><input type="checkbox" name="hsPayees" ${a.hsPayees ? "checked" : ""} ${clos ? "disabled" : ""}> Exception : <b>payer</b> les heures supplémentaires de ce mois au lieu de les mettre en récupération</label>
       <label class="check" style="grid-column:1/-1"><input type="checkbox" name="maintienMal" ${a.maintienMal ? "checked" : ""} ${clos ? "disabled" : ""}> Arrêt pour <b>accident du travail</b> : maintenir le salaire pendant l'arrêt (les heures de maladie ne sont pas retirées ; la CAFAT rembourse l'entreprise par subrogation)</label>
       ${s.sortie && s.sortie.slice(0, 7) === S.mois ? `<label>Brut des mois précédents non clôturés (F)<input name="brutPrecedent" type="number" step="1" value="${a.brutPrecedent ?? ""}" ${clos ? "disabled" : ""} placeholder="automatique" title="Vide : calculé automatiquement d'après les plannings des mois non clôturés. À remplir seulement pour corriger ce montant."></label>` : ""}
       <label>Valeur jour CP au dixième (F)<input name="valeurJourCP" id="aj_vj" type="number" step="0.01" value="${a.valeurJourCP ?? ""}" ${clos ? "disabled" : ""}></label>
@@ -437,9 +438,10 @@ function ajustPanel({ s, b }) {
       <label>Autre retenue : libellé<input name="autLib" id="aj_aul" value="${esc(a.autres?.[0]?.lib ?? "")}" ${clos ? "disabled" : ""}></label>
       <label>Autre retenue : montant (F)<input name="autMt" id="aj_aum" type="number" step="1" value="${a.autres?.[0]?.montant ?? ""}" ${clos ? "disabled" : ""}></label>
       <div style="grid-column:1/-1"><b class="small">Heures du mois à forcer</b> <span class="small muted">— à remplir seulement si le planning n'est pas déposé ou si le gérant transmet d'autres totaux ; vide = calcul d'après le planning.</span>${a.forceNote ? `<div class="small muted">${esc(a.forceNote)}</div>` : ""}</div>
-      ${[["hc", "Heures complémentaires"], ["hs25", "Heures sup. à 25 %"], ["hs50", "Heures sup. à 50 %"], ["ne", "Heures non effectuées"], ["mal", "Heures d'absence maladie"], ["ss", "Heures de congés sans solde"], ["cpJ", "Jours de congés payés (ouvrables)"]].map(([k, l]) => `<label>${l}<input name="f_${k}" id="aj_f_${k}" type="number" step="0.01" min="0" value="${a.force?.[k] ?? ""}" ${clos ? "disabled" : ""}></label>`).join("")}
+      ${[["hc", "Heures complémentaires"], ["hs25", "Heures sup. à 25 %"], ["hs50", "Heures sup. à 50 %"], ["ne", "Heures non effectuées"], ["mal", "Heures d'absence maladie"], ["ss", "Heures de congés sans solde"], ["cpJ", "Jours de congés payés (ouvrables)"], ["recPris", "Heures de récupération prises"]].map(([k, l]) => `<label>${l}<input name="f_${k}" id="aj_f_${k}" type="number" step="0.01" min="0" value="${a.force?.[k] ?? ""}" ${clos ? "disabled" : ""}></label>`).join("")}
       <div class="row" style="align-self:end"><button class="primary" type="submit" ${clos ? "disabled" : ""}>Enregistrer</button></div>
     </form>
+    ${b.recup && (b.recup.avant || b.recup.acquis || b.recup.pris || b.recup.paye) ? `<h3>Récupération (heures sup.)</h3><p class="small" style="margin:0">Solde avant ${hh(b.recup.avant)} · Acquis ${hh(b.recup.acquis)}${b.recup.acquis ? ` (${hh(b.recup.hs25 + b.recup.hs50)} sup.)` : ""} · Pris ${hh(b.recup.pris)}${b.recup.paye ? ` · Payé à la sortie ${hh(b.recup.paye)}` : ""} · Solde après ce mois <b>${hh(b.recup.solde)}</b></p>` : ""}
     <h3>Congés payés</h3>
     <p class="small" style="margin:0">Acquis ${n2(b.cp.acquis)} · Pris ${n2(b.cp.pris)} · Solde après ce mois <b>${String(b.cp.solde).replace(".", ",")} j</b>${b.cp.n1 ? ` dont ${String(b.cp.n1).replace(".", ",")} j de l'année précédente` : ""}</p>
   </div>`;
@@ -462,7 +464,7 @@ function slipHtml({ s, b }) {
       <div class="who small"><b>${esc(s.civ || "")} ${esc(s.prenom)} ${esc(s.nom)}</b><br>Matricule ${esc(s.matricule || "—")} · Entrée ${esc(frDate(s.entree))}${s.sortie ? " · Sortie " + esc(frDate(s.sortie)) : ""}<br>CAFAT ${esc(s.cafat || "à compléter")} · ${esc(s.qualif || "")}<br>${esc(s.emploi || "")} · ${b.reel ? "payé(e) au réel" : `${F(b.baseM)} XPF pour ${n2(Number(s.heuresMois) || 169)} h`}</div>
     </div>
     <div class="tbl-wrap"><table><thead><tr><th>Rubrique</th><th class="num">Base</th><th class="num">Nombre</th><th class="num">Taux</th><th class="num">Montant</th><th class="num">Taux pat.</th><th class="num">Montant pat.</th></tr></thead><tbody>${slipRows(b)}</tbody></table></div>
-    <p class="small muted" style="margin:0">Coût employeur ${F(b.cout)} F · Congés : solde ${String(b.cp.solde).replace(".", ",")} jours</p>
+    <p class="small muted" style="margin:0">Coût employeur ${F(b.cout)} F · Congés : solde ${String(b.cp.solde).replace(".", ",")} jours${b.recup && (b.recup.solde || b.recup.acquis || b.recup.pris) ? ` · Récupération : acquis ${hh(b.recup.acquis)}, pris ${hh(b.recup.pris)}, solde ${hh(b.recup.solde)}` : ""}</p>
   </div>`;
 }
 
@@ -472,9 +474,9 @@ async function cloturer() {
   const avant = {}; const an = S.mois.slice(0, 4);
   try {
     for (const { s, b } of res) {
-      avant[s.id] = { cpSolde: s.cpSolde ?? 0, cpN1: s.cpN1 ?? 0, cumAnnee: s.cumAnnee ?? an, cumBrut: s.cumBrut ?? 0, cumNet: s.cumNet ?? 0, brutAnterieur: s.brutAnterieur ?? 0 };
+      avant[s.id] = { recupSolde: s.recupSolde ?? 0, cpSolde: s.cpSolde ?? 0, cpN1: s.cpN1 ?? 0, cumAnnee: s.cumAnnee ?? an, cumBrut: s.cumBrut ?? 0, cumNet: s.cumNet ?? 0, brutAnterieur: s.brutAnterieur ?? 0 };
       const same = (s.cumAnnee || an) === an;
-      await S.db.doc("salaries/" + s.id).update({ cpSolde: b.cp.solde, cpN1: b.cp.n1, cumAnnee: an, cumBrut: (same ? Number(s.cumBrut) || 0 : 0) + b.brut, cumNet: (same ? Number(s.cumNet) || 0 : 0) + b.net, brutAnterieur: (Number(s.brutAnterieur) || 0) + b.brut, dernierMois: S.mois });
+      await S.db.doc("salaries/" + s.id).update({ ...(b.recup ? { recupSolde: b.recup.solde } : {}), cpSolde: b.cp.solde, cpN1: b.cp.n1, cumAnnee: an, cumBrut: (same ? Number(s.cumBrut) || 0 : 0) + b.brut, cumNet: (same ? Number(s.cumNet) || 0 : 0) + b.net, brutAnterieur: (Number(s.brutAnterieur) || 0) + b.brut, dernierMois: S.mois });
     }
     await S.db.doc("clotures/" + cle()).set({ le: new Date().toISOString(), avant, bulletins: res.map(({ s, b }) => ({ s, b })) });
     if (S.saisie) await S.db.doc("saisies/" + cle()).update({ cloture: true });
@@ -532,6 +534,7 @@ function exporterPdf(res) {
     y += 10;
     const cb = s.cumAnnee === S.mois.slice(0, 4) && !S.cloture ? (Number(s.cumBrut) || 0) + b.brut : null;
     doc.text(`Congés payés   Acquis ${n2(b.cp.acquis)}   Pris ${n2(b.cp.pris)}   Solde ${String(b.cp.solde).replace(".", ",")} jours${b.cp.n1 ? "   dont année précédente " + String(b.cp.n1).replace(".", ",") + " jours" : ""}`, 14, y);
+    if (b.recup && (b.recup.solde || b.recup.acquis || b.recup.pris)) { doc.text(`Repos compensateur des heures supplémentaires   Acquis ${hh(b.recup.acquis)}   Pris ${hh(b.recup.pris)}   Solde ${hh(b.recup.solde)}`, 14, y + 13.5); }
     if (cb != null) doc.text(`Cumuls ${S.mois.slice(0, 4)}   Salaire brut ${fm(cb)} F   Net imposable ${fm((Number(s.cumNet) || 0) + b.net)} F`, 14, y + 4.5);
     doc.text(`Coût employeur : ${fm(b.cout)} F`, 14, y + 9);
     doc.setFontSize(6.5); doc.setTextColor(120); doc.text("Dans votre intérêt et pour faire valoir vos droits, conservez ce bulletin sans limitation de durée.", 105, 290, { align: "center" }); doc.setTextColor(0);
@@ -2383,6 +2386,7 @@ function lireCase(txt, defH) {
   if (/^(cp|c\.p\.?|cong[ée]s?)$/.test(t)) return { ...res, txt: "CP", cp: true };
   const dur = (a, b) => (a === undefined ? null : Number(a) + (b ? Number(b) / 60 : 0));
   if ((m = t.match(/^(m|mal|maladie|am|arr[eê]t)\s*(?:(\d+(?:\.\d+)?)\s*h?\s*(\d{2})?)?$/))) { const x = dur(m[2], m[3]) ?? defH; return { ...res, txt: `MAL ${hTxt(x)}`, mal: x }; }
+  if ((m = t.match(/^(rec|recup|récup|r[ée]cup[ée]ration|rc)\s*(?:(\d+(?:\.\d+)?)\s*h?\s*(\d{2})?)?$/))) { const x = dur(m[2], m[3]) ?? defH; return { ...res, txt: `RÉCUP ${hTxt(x)}`, rec: x }; }
   if ((m = t.match(/^(abs|absent|absence|ne|nj)\s*(?:(\d+(?:\.\d+)?)\s*h?\s*(\d{2})?)?$/))) { const x = dur(m[2], m[3]) ?? defH; return { ...res, txt: `ABS ${hTxt(x)}`, ne: x }; }
   let tt = t, extraNe = 0, extraMal = 0;
   tt = tt.replace(/\b(abs|absent|ne|nj|mal|maladie|am)\s*(\d+(?:\.\d+)?)\s*h?\s*(\d{2})?/g, (x, k, h, mn) => { const v = Number(h) + (mn ? Number(mn) / 60 : 0); if (/^(mal|maladie|am)$/.test(k)) extraMal += v; else extraNe += v; return " "; });
@@ -2472,7 +2476,7 @@ function renderPlanning(v) {
     <div class="tbl-wrap"><table class="pl"><thead><tr><th>Salarié</th>${jours.map((d, i) => `<th class="${feries.has(d) ? "pl-fer" : ""}">${JOURS_PL[i]} ${frDate(d).slice(0, 5)}${feries.has(d) ? "<div class=\"small\">férié</div>" : ""}</th>`).join("")}<th class="num">Semaine</th></tr></thead><tbody>
     ${lignes.map((l, li) => `<tr><td><b>${esc(l.e.prenom)}</b> <span class="small muted">${esc((l.e.nom || "").slice(0, 1))}.</span><div class="small muted">contrat ${hTxt(l.e.hebdo)}</div></td>
       ${l.cases.map((c, ci) => c.hors ? `<td class="pl-hors small muted">hors contrat</td>` : `<td class="${cls(c.r)}"><input class="pl-in" data-k="${esc(l.e.cle)}" data-d="${c.d}" data-li="${li}" data-ci="${ci}" value="${esc(c.r.err ? c.brut : c.r.txt)}" ${clos ? "disabled" : ""} aria-label="${esc(l.e.prenom)} ${JOURS_PL[ci]} ${frDate(c.d)}"><div class="small ${c.r.err ? "" : "muted"}">${c.r.err ? esc(c.r.err) : c.r.h && c.r.plages ? hTxt(c.r.h) : "&nbsp;"}${(() => { const po = c.r.h && ((S.saisie && S.saisie.postes && S.saisie.postes[l.e.cle]) || {})[c.d]; return po ? ` · <button class="link pl-po pl-po-${po}" data-po="${esc(l.e.cle)}|${c.d}" title="Changer de poste" ${clos ? "disabled" : ""}>${esc(POSTES_PL[po] || po)}</button>` : ""; })()}</div></td>`).join("")}
-      <td class="num"><b>${hTxt(l.w) || "0h"}</b>${l.hc ? `<div class="small" style="color:var(--warn)">+${hTxt(l.hc)} compl.</div>` : ""}${l.hs ? `<div class="small" style="color:var(--bad)">+${hTxt(l.hs)} sup.</div>` : ""}${!l.hc && !l.hs && l.w + l.absH < l.e.hebdo - 0.01 ? `<div class="small muted">−${hTxt(l.e.hebdo - l.w - l.absH)} / contrat</div>` : ""}${l.alertes.map((a) => `<div class="small" style="color:var(--bad)">⚠ ${esc(a)}</div>`).join("")}</td></tr>`).join("")}
+      <td class="num"><b>${hTxt(l.w) || "0h"}</b>${l.hc ? `<div class="small" style="color:var(--warn)">+${hTxt(l.hc)} compl.</div>` : ""}${l.hs ? `<div class="small" style="color:var(--bad)">+${hTxt(l.hs)} sup. (récup)</div>` : ""}${!l.hc && !l.hs && l.w + l.absH < l.e.hebdo - 0.01 ? `<div class="small muted">−${hTxt(l.e.hebdo - l.w - l.absH)} / contrat</div>` : ""}${l.alertes.map((a) => `<div class="small" style="color:var(--bad)">⚠ ${esc(a)}</div>`).join("")}</td></tr>`).join("")}
     <tr class="total"><td>Heures planifiées</td>${totJour.map((t) => `<td class="num">${hTxt(t) || "—"}</td>`).join("")}<td class="num">${hTxt(totJour.reduce((a, b) => a + b, 0))}</td></tr>
     </tbody></table></div>
     ${(() => { if (!R) return ""; const cv = couvertureSemaine(R, eq, jours); if (!cv) return ""; const d = S.pl.dernier && S.pl.dernier.L === L ? S.pl.dernier : null; const mq = lignesManques(cv.G, L, cv.manques);
@@ -2534,7 +2538,7 @@ function majCase(cle, d, txt, sansSauver) {
   const ancien = planning[cle];
   const jours = [];
   sems.forEach((l) => { for (let i = 0; i < 7; i++) { const dd = plAdd(l, i); let x;
-    if (sh[dd] !== undefined) { const rr = lireCase(sh[dd], defH); x = { d: dd, h: rr.err ? 0 : rr.h, cp: rr.cp, ne: rr.ne, mal: rr.mal }; if (rr.mal) x.malJour = true; }
+    if (sh[dd] !== undefined) { const rr = lireCase(sh[dd], defH); x = { d: dd, h: rr.err ? 0 : rr.h, cp: rr.cp, ne: rr.ne, mal: rr.mal, rec: rr.rec || 0 }; if (rr.mal) x.malJour = true; }
     else { const j = ancien && ancien.jours.find((y) => y.d === dd); x = j ? { ...j } : { d: dd, h: 0, cp: false, ne: 0, mal: 0 }; }
     jours.push(x); } });
   if (ancien && ancien.jours) { const vus = new Set(jours.map((x) => x.d)); ancien.jours.forEach((x) => { if (x.d && !vus.has(x.d)) jours.push({ ...x }); }); jours.sort((x, y) => (x.d < y.d ? -1 : 1)); }

@@ -91,11 +91,12 @@ const PAIE = (() => {
     const jours = {};
     for (const k of keys) for (const j of planning[k].jours) {
       const x = jours[j.d] || (jours[j.d] = { d: j.d, h: 0, ne: 0, mal: 0, cp: false });
-      x.h += j.h; x.ne += j.ne; x.mal += j.mal; x.cp = x.cp || j.cp; x.malJour = x.malJour || j.malJour;
+      x.h += j.h; x.ne += j.ne; x.mal += j.mal; x.rec = (x.rec || 0) + (j.rec || 0); x.cp = x.cp || j.cp; x.malJour = x.malJour || j.malJour;
     }
     return { jours: Object.values(jours).sort((x, y) => x.d.localeCompare(y.d)), cles: keys };
   }
 
+  const r2 = (x) => Math.round(x * 100) / 100;
   const fmt = (x) => r(x).toLocaleString("fr-FR").replace(/ | /g, " ");
   const n2 = (x) => x.toFixed(2).replace(".", ",");
   const hh0 = 0; const hh = (h) => { const m = Math.round(h * 60); return Math.floor(m / 60) + "h" + (m % 60 ? String(m % 60).padStart(2, "0") : ""); };
@@ -122,7 +123,7 @@ const PAIE = (() => {
     // Semaines
     const sem = {};
     for (const j of jours) { const l = addDays(j.d, -((dow(j.d) + 6) % 7)); (sem[l] = sem[l] || []).push(j); }
-    let hc = 0, hs25 = 0, hs50 = 0, ne = 0, mal = 0, fer = 0, cpJ = 0, trav = 0;
+    let hc = 0, hs25 = 0, hs50 = 0, ne = 0, mal = 0, fer = 0, cpJ = 0, trav = 0, recPris = 0;
     const hebdo = Number(s.hebdo) || 39;
     for (const l of Object.keys(sem).sort()) {
       const w = sem[l].reduce((a, j) => a + j.h, 0); trav += w;
@@ -132,7 +133,7 @@ const PAIE = (() => {
       }
     }
     for (const j of jours) {
-      ne += j.ne; mal += j.mal; if (feries.has(j.d)) fer += j.h;
+      ne += j.ne; mal += j.mal; recPris += j.rec || 0; if (feries.has(j.d)) fer += j.h;
       if (j.cp && dow(j.d) !== 0) cpJ++;
     }
     // Heures transmises par le gérant (variables forcées) : remplacent celles du planning
@@ -140,6 +141,10 @@ const PAIE = (() => {
     const forces = Object.keys(FZ).filter((k) => FZ[k] !== undefined && FZ[k] !== null && FZ[k] !== "");
     hc = fz("hc", hc); hs25 = fz("hs25", hs25); hs50 = fz("hs50", hs50); ne = fz("ne", ne); mal = fz("mal", mal); cpJ = fz("cpJ", cpJ);
     const ss = fz("ss", 0);
+    /* Heures supplémentaires converties en repos compensateur (récupération) au lieu d'être payées : 1 h à 25 % = 1 h 15 de repos, 1 h à 50 % = 1 h 30 */
+    const enRecup = soc.hsRecup !== false && mois >= (soc.hsRecupDepuis || "2026-11") && !v.hsPayees;
+    const recup = { hs25: 0, hs50: 0, acquis: 0, pris: r2(fz("recPris", recPris)), avant: Number(s.recupSolde) || 0, solde: 0, paye: 0 };
+    if (enRecup && (hs25 || hs50)) { recup.hs25 = hs25; recup.hs50 = hs50; recup.acquis = r2(hs25 * 1.25 + hs50 * 1.5); hs25 = 0; hs50 = 0; }
     if (forces.length) notes.push("Heures saisies manuellement d'après les éléments transmis (elles remplacent celles du planning).");
     if (reel) {
       const h = jours.reduce((a, j) => a + j.h, 0);
@@ -178,6 +183,13 @@ const PAIE = (() => {
     const pex = Number(v.primeExc) || 0;
     if (pex) add("Prime exceptionnelle", pex, 1, null, pex);
     let finCdd = 0;
+    recup.solde = r2(recup.avant + recup.acquis - recup.pris);
+    if (recup.acquis) infos.push(`Heures supplémentaires mises en récupération (non payées) : ${hh(recup.hs25 + recup.hs50)} → ${hh(recup.acquis)} de repos.`);
+    if (recup.solde < 0) { notes.push(`Récupération : ${hh(recup.pris)} prises pour un solde de ${hh(recup.avant + recup.acquis)}. Le dépassement de ${hh(-recup.solde)} n'est pas retenu sur le salaire : vérifiez le planning.`); recup.solde = 0; }
+    if (s.sortie && s.sortie >= debM && s.sortie <= finM && recup.solde > 0) {
+      const mt = r(recup.solde * th); add("Indemnité de repos compensateur non pris", th, recup.solde, null, mt, { anc: true }); recup.paye = recup.solde;
+      infos.push(`Sortie : ${hh(recup.solde)} de récupération non prises payées.`); recup.solde = 0;
+    }
     if (s.contrat === "CDD" && s.sortie && s.sortie >= debM && s.sortie <= finM) {
       const tot = (Number(s.brutAnterieur) || 0) + (Number(v.brutPrecedent) || 0) + brut;
       const prec = r(tot * 0.05); add("Indemnité de fin de contrat (5 %)", tot, null, "5,0000", prec);
@@ -217,7 +229,7 @@ const PAIE = (() => {
     // Congés
     const acq = finCdd ? 0 : (reel ? Math.round(2.5 * Math.min(1, trav / Math.max(hebdo * 4.33, 1)) * 2) / 2 : ss ? Math.round(2.5 * Math.max(0, 1 - ss / hm) * 2) / 2 : 2.5);
     const cp = { acquis: acq, pris: cpJ && !reel ? cpJ : 0, solde: finCdd ? 0 : (Number(s.cpSolde) || 0) + acq - (cpJ && !reel ? cpJ : 0), n1: Math.max((Number(s.cpN1) || 0) - cpN1, 0) };
-    return { lignes, brut, cot, ts, tp, net, apres, nap, cout: brut + tp, notes, infos, cp, th, baseM, reel, assid, assidAuto, trav, repas, part };
+    return { lignes, brut, cot, ts, tp, net, apres, nap, cout: brut + tp, notes, infos, cp, recup, th, baseM, reel, assid, assidAuto, trav, repas, part };
   }
 
   return { parsePlanning, planPour, calcul, normNom, fmt, n2, hh, r, ansRevolus };
