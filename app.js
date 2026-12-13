@@ -39,6 +39,7 @@ function resub() {
   if (S.admin) {
     S.unsub.push(S.db.collection("salaries").where("societe", "==", S.soc).onSnapshot((q) => { S.salaries = q.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => (a.ordre ?? 99) - (b.ordre ?? 99) || a.nom.localeCompare(b.nom)); synchroEquipePlanning(); render(); }, err));
     S.unsub.push(S.db.doc("ajustements/" + cle()).onSnapshot((d) => { S.ajust = d.exists ? (d.data().par || {}) : {}; render(); }, err));
+    S.vir = {}; S.unsub.push(S.db.doc("ajustements/" + cle() + "_vir").onSnapshot((d) => { S.vir = d.exists ? (d.data().par || {}) : {}; if (S.tab === "bulletins") render(); }, () => {}));
     S.unsub.push(S.db.collection("documents").where("societe", "==", S.soc).onSnapshot((q) => { S.docs = q.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => (b.le || "").localeCompare(a.le || "")); if (S.tab === "contrats") render(); }, err));
     S.unsub.push(S.db.collection("salaries").onSnapshot((q) => { S.tous = q.docs.map((d) => ({ id: d.id, ...d.data() })); render(); }, err));
     S.unsub.push(S.db.doc("clotures/" + cle()).onSnapshot((d) => { S.cloture = d.exists ? d.data() : null; render(); }, err));
@@ -372,6 +373,7 @@ function renderBulletins(v) {
   const tot = res.reduce((a, { b }) => ({ brut: a.brut + b.brut, net: a.net + b.net, nap: a.nap + b.nap, cout: a.cout + b.cout }), { brut: 0, net: 0, nap: 0, cout: 0 });
   if (!S.sel || !res.find((x) => x.s.id === S.sel)) S.sel = res[0] && res[0].s.id;
   const cur = res.find((x) => x.s.id === S.sel);
+  const vir = S.vir || {}, nbVir = res.filter(({ s }) => vir[s.id]).length, resteVir = res.filter(({ s }) => !vir[s.id]).reduce((a, { b }) => a + b.nap, 0);
   v.innerHTML = `
   <div class="panel">
     <div class="row"><h2 class="grow">Bulletins de ${esc(moisLib(S.mois).toLowerCase())}</h2>
@@ -380,7 +382,7 @@ function renderBulletins(v) {
       <div class="kpi"><b>${F(tot.brut)}</b><span>Brut total (F)</span></div>
       <div class="kpi"><b>${F(tot.nap)}</b><span>Net à payer total (F)</span></div>
       <div class="kpi"><b>${F(tot.cout)}</b><span>Coût employeur (F)</span></div>
-      <div class="kpi"><b>${res.length}</b><span>Bulletins</span></div>
+      <div class="kpi"><b>${nbVir} / ${res.length}</b><span>Virements partis${nbVir < res.length ? ` · reste ${F(resteVir)} F` : " · tout est réglé"}</span></div>
     </div>
     ${orphelins.length && !clos ? `<ul class="alerts">${orphelins.map((k) => `<li class="bad">« ${esc(plan[k].libelle)} » figure au planning mais n'est rattaché à aucun salarié. Ajoutez ce nom dans sa fiche (onglet Salariés, champ « Noms au planning »).</li>`).join("")}</ul>` : ""}
     <div class="row">
@@ -391,13 +393,20 @@ function renderBulletins(v) {
     </div>
     ${S.confirm ? `<div class="confirm"><span class="grow">${esc(S.confirm.msg)}</span><button id="cfNo">Annuler</button><button class="primary" id="cfYes">${esc(S.confirm.ok)}</button></div>` : ""}
     <div class="tbl-wrap"><table>
-      <thead><tr><th>Salarié</th><th>Contrat</th><th class="num">Brut</th><th class="num">Net imposable</th><th class="num">Net à payer</th><th>À vérifier</th></tr></thead>
+      <thead><tr><th>Salarié</th><th>Contrat</th><th class="num">Brut</th><th class="num">Net imposable</th><th class="num">Net à payer</th><th>Virement</th><th>À vérifier</th></tr></thead>
       <tbody>${res.map(({ s, b }) => `<tr class="click ${s.id === S.sel ? "sel" : ""}" data-id="${esc(s.id)}"><td>${esc(s.civ || "")} ${esc(s.prenom)} ${esc(s.nom)}</td><td>${finContratHtml(s)}</td><td class="num">${F(b.brut)}</td><td class="num">${F(b.net)}</td><td class="num"><b>${F(b.nap)}</b></td>
+        <td class="vir-cell"><label class="check" style="margin:0;white-space:nowrap" title="${vir[s.id] ? esc(`Coché le ${frDate(vir[s.id].le.slice(0, 10))}${vir[s.id].par ? " par " + vir[s.id].par : ""} · ${F(vir[s.id].montant)} F`) : "Cocher quand le virement est parti"}"><input type="checkbox" data-vir="${esc(s.id)}" data-nap="${b.nap}" ${vir[s.id] ? "checked" : ""}> ${vir[s.id] ? `<span class="small" style="color:var(--ok)">parti le ${frDate(vir[s.id].le.slice(0, 10))}</span>${Math.round(vir[s.id].montant) !== Math.round(b.nap) ? ` <span class="chip warn" title="Montant viré : ${F(vir[s.id].montant)} F">écart ${F(b.nap - vir[s.id].montant)} F</span>` : ""}` : '<span class="small muted">à régler</span>'}</label></td>
         <td>${b.notes.length ? `<span class="chip warn">${b.notes.length} point${b.notes.length > 1 ? "s" : ""}</span>` : `<span class="chip ok">OK</span>`}</td></tr>`).join("")}
-      <tr class="total"><td>Total</td><td></td><td class="num">${F(tot.brut)}</td><td class="num">${F(tot.net)}</td><td class="num">${F(tot.nap)}</td><td></td></tr></tbody></table></div>
+      <tr class="total"><td>Total</td><td></td><td class="num">${F(tot.brut)}</td><td class="num">${F(tot.net)}</td><td class="num">${F(tot.nap)}</td><td class="small">${nbVir}/${res.length}</td><td></td></tr></tbody></table></div>
   </div>
   ${cur ? `<div class="split">${ajustPanel(cur)}${slipHtml(cur)}</div>` : ""}`;
-  document.querySelectorAll("tr[data-id]").forEach((tr) => (tr.onclick = () => { S.sel = tr.dataset.id; render(); }));
+  document.querySelectorAll("tr[data-id]").forEach((tr) => (tr.onclick = (e) => { if (e.target.closest(".vir-cell")) return; S.sel = tr.dataset.id; render(); }));
+  document.querySelectorAll("[data-vir]").forEach((cb) => (cb.onchange = async () => {
+    const id = cb.dataset.vir, par = { ...(S.vir || {}) };
+    if (cb.checked) par[id] = { le: new Date().toISOString(), par: S.profil.nom || "", montant: Number(cb.dataset.nap) || 0 }; else delete par[id];
+    try { await S.db.doc("ajustements/" + cle() + "_vir").set({ par, societe: S.soc, mois: S.mois }); S.vir = par; render(); }
+    catch (e) { cb.checked = !cb.checked; toast("Enregistrement impossible : " + (e.message || e)); }
+  }));
   $("#pdfAll").onclick = () => exporterPdf(res);
   $("#csv").onclick = () => exporterRecap(res);
   if ($("#clore")) $("#clore").onclick = () => { S.confirm = { msg: `Clôturer ${moisLib(S.mois).toLowerCase()} : les bulletins sont figés et les compteurs de congés et cumuls des salariés sont mis à jour.`, ok: "Clôturer", go: cloturer }; render(); };
