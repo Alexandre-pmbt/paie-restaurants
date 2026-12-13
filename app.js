@@ -21,7 +21,7 @@ function renderTabs() {
   const sd = typeof socDoc === "function" ? socDoc() : null;
   if (sd && sd.horsPaie) { tabs = tabs.filter(([k]) => ["rentab", "caisse", "dettes", "stock", "bons", "archives", "comptable", "societe", "equipe", "cpt_ca", "cpt_recap", "cpt_dem"].includes(k)); if (!tabs.some(([k]) => k === S.tab)) S.tab = tabs[0][0]; }
   $("#tabs").innerHTML = tabs.map(([k, l]) => `<button role="tab" data-tab="${k}" aria-selected="${S.tab === k}">${l}</button>`).join("");
-  $("#tabs").onclick = (e) => { const b = e.target.closest("[data-tab]"); if (!b) return; S.tab = b.dataset.tab; S.confirm = null; S.cfData = {}; S.cloCache = {}; S.gest = { caisse: {}, charges: {}, charge: {} }; S.arch = null; S.stk = null; S.facEdit = null; if (S.dt) S.dt.data = null; if (S.cpt) S.cpt.cache = {}; render(); renderTabs(); };
+  $("#tabs").onclick = (e) => { const b = e.target.closest("[data-tab]"); if (!b) return; S.tab = b.dataset.tab; S.confirm = null; S.cfData = {}; S.precCache = {}; S.cloCache = {}; S.gest = { caisse: {}, charges: {}, charge: {} }; S.arch = null; S.stk = null; S.facEdit = null; if (S.dt) S.dt.data = null; if (S.cpt) S.cpt.cache = {}; render(); renderTabs(); };
 }
 
 const socDoc = () => S.socs.find((x) => x.id === S.soc);
@@ -73,28 +73,49 @@ function varsPour(s) {
 /* Brut des mois non clôturés entre l'entrée (ou la dernière clôture) et le mois de sortie : calculé d'après leurs plannings */
 function moisEntre(a, b) { const out = []; let [y, m] = a.split("-").map(Number); for (;;) { const k = `${y}-${String(m).padStart(2, "0")}`; if (k >= b) break; out.push(k); m++; if (m > 12) { m = 1; y++; } } return out; }
 const moisSuivant = (m) => { let [y, mm] = m.split("-").map(Number); mm++; if (mm > 12) { mm = 1; y++; } return `${y}-${String(mm).padStart(2, "0")}`; };
+/* Données d'un mois quelconque (planning, ajustements, clôture), chargées à la demande puis mises en cache */
+function donneesMois(soc, m, apres) {
+  S.precCache = S.precCache || {};
+  const k = `${soc}_${m}`;
+  if (!(k in S.precCache)) {
+    S.precCache[k] = undefined;
+    Promise.all(["saisies", "ajustements", "clotures"].map((c) => S.db.doc(`${c}/${k}`).get())).then(([sa, aj, cl]) => { S.precCache[k] = { saisie: sa.exists ? sa.data() : null, ajust: aj.exists ? (aj.data().par || {}) : {}, clos: cl.exists ? (cl.data().bulletins || []) : null }; (apres || render)(); }).catch(() => { S.precCache[k] = null; (apres || render)(); });
+  }
+  return S.precCache[k];
+}
+/* Bulletin d'un salarié pour un mois non clôturé, calculé d'après le planning de ce mois */
+function bulletinEstime(soc, s, m, d, sansSortie, base) {
+  if (base) s = { ...s, sansPlanning: true };
+  const noms = s.planningNoms && s.planningNoms.length ? s.planningNoms : [s.prenom];
+  const plan = d.saisie && d.saisie.planning ? PAIE.planPour(d.saisie.planning, noms) : null;
+  if (!plan && !sansSortie && m >= today().slice(0, 7)) s = { ...s, sansPlanning: true, _base: true }; /* mois en cours ou à venir, pas encore au planning : salaire de base */
+  if (!plan && !s.sansPlanning && !(d.ajust[s.id] || {}).force) return null;
+  const sv = (d.saisie && d.saisie.variables) || {}; let repas = 0, acompte = 0;
+  for (const n of noms.map(PAIE.normNom)) if (sv[n]) { repas += Number(sv[n].repas) || 0; acompte += Number(sv[n].acompte) || 0; }
+  const { brutPrecedent, ...aj } = d.ajust[s.id] || {};
+  return PAIE.calcul(socDoc(), sansSortie ? { ...s, sortie: null } : s, plan, { repas, acompte, ...aj, ...(sansSortie ? {} : { brutPrecedent }) }, m);
+}
+/* Bulletins de tous les salariés d'un mois : clôturés si le mois l'est, sinon estimés */
+function bulletinsDuMois(m, apres) {
+  const d = donneesMois(S.soc, m, apres);
+  if (d === undefined) return { pret: false, liste: [] };
+  if (!d) return { pret: true, liste: [], erreur: true };
+  if (d.clos) return { pret: true, liste: d.clos, clos: true };
+  const deb = m + "-01", fin = finMoisDe(m);
+  const liste = S.salaries.filter((s) => s.statut !== "futur" && !(s.statut === "archive" && !s.sortie) && (!s.sortie || s.sortie >= deb) && (!s.entree || s.entree <= fin))
+    .map((s) => { const sansPl = !(d.saisie && d.saisie.planning), pl = !sansPl && PAIE.planPour(d.saisie.planning, s.planningNoms && s.planningNoms.length ? s.planningNoms : [s.prenom]);
+      return { s, b: bulletinEstime(S.soc, s, m, d, false, sansPl), base: sansPl || (!pl && !s.sansPlanning) }; }).filter((x) => x.b);
+  return { pret: true, liste: liste.map(({ s, b }) => ({ s, b })), clos: false, planning: !!(d.saisie && d.saisie.planning), nbBase: liste.filter((x) => x.base).length };
+}
 function brutMoisPrecedents(s) {
   const debut = s.dernierMois && s.dernierMois >= (s.entree || "").slice(0, 7) ? moisSuivant(s.dernierMois) : (s.entree || "").slice(0, 7);
   if (!debut || debut >= S.mois) return { pret: true, brut: 0, mois: [] };
-  S.precCache = S.precCache || {};
   let brut = 0, pret = true; const mois = [];
   for (const m of moisEntre(debut, S.mois)) {
-    const k = `${S.soc}_${m}`;
-    if (!(k in S.precCache)) {
-      S.precCache[k] = undefined;
-      Promise.all(["saisies", "ajustements", "clotures"].map((c) => S.db.doc(`${c}/${k}`).get())).then(([sa, aj, cl]) => { S.precCache[k] = { saisie: sa.exists ? sa.data() : null, ajust: aj.exists ? (aj.data().par || {}) : {}, clos: cl.exists }; render(); }).catch(() => { S.precCache[k] = null; render(); });
-    }
-    const d = S.precCache[k];
+    const d = donneesMois(S.soc, m);
     if (d === undefined) { pret = false; continue; }
     if (!d || d.clos) continue; /* mois clôturé : déjà compté dans le brut antérieur de la fiche */
-    const noms = s.planningNoms && s.planningNoms.length ? s.planningNoms : [s.prenom];
-    const plan = d.saisie && d.saisie.planning ? PAIE.planPour(d.saisie.planning, noms) : null;
-    if (!plan && !(d.ajust[s.id] || {}).force) continue;
-    const sv = (d.saisie && d.saisie.variables) || {}; let repas = 0;
-    for (const n of noms.map(PAIE.normNom)) if (sv[n]) repas += Number(sv[n].repas) || 0;
-    const { brutPrecedent, ...aj } = d.ajust[s.id] || {};
-    const sf = { ...s, sortie: null };
-    const b = PAIE.calcul(socDoc(), sf, plan, { repas, ...aj }, m);
+    const b = bulletinEstime(S.soc, s, m, d, true); if (!b) continue;
     brut += b.brut; mois.push(m);
   }
   return { pret, brut: Math.round(brut), mois };
@@ -786,7 +807,7 @@ function renderCafat(v) {
     Promise.all([...mois.map((m) => S.db.doc(`clotures/${S.soc}_${m}`).get()), S.db.doc(`documents/dnt_${key}`).get()]).then((rs) => {
       const clotures = {}; rs.slice(0, 3).forEach((d, i) => { if (d.exists) clotures[mois[i]] = d.data().bulletins || []; });
       const dd = rs[3].exists ? rs[3].data() : {};
-      S.cfData[key] = { clotures, reprises: dd.reprises || {}, enregistre: dd.le || null };
+      S.cfData[key] = { clotures, reprises: dd.reprises || {}, enregistre: dd.le || null, paiement: dd.paiement || null };
       if (S.tab === "cafat") render();
     }).catch((e) => { S.cfData[key] = { erreur: e.message || String(e) }; if (S.tab === "cafat") render(); });
     dat = S.cfData[key];
@@ -810,7 +831,40 @@ function renderCafat(v) {
   const lig = (id) => dnt.lignes.find((l) => l.id === id);
   const fmH = (x) => (Math.round((x || 0) * 100) / 100).toLocaleString("fr-FR");
   const enCours = new Date().toISOString().slice(0, 10) <= dnt.limite;
-  v.innerHTML = `<div class="panel">${tete}
+  /* Montant à payer : définitif si les 3 mois sont clôturés, sinon estimé d'après les plannings des mois non clôturés */
+  const avecRp = Object.values(reprises).some((x) => Number(x.brut));
+  const est = { ...dat.clotures }, detailM = []; let estPret = true;
+  for (const m of mois) {
+    if (dat.clotures[m]) { detailM.push({ m, txt: "clôturé", brut: dat.clotures[m].reduce((a, x) => a + x.b.brut, 0) }); continue; }
+    if (avecRp) { detailM.push({ m, txt: "reprise saisie", brut: null }); continue; }
+    const r = bulletinsDuMois(m, () => { if (S.tab === "cafat") render(); });
+    if (!r.pret) { estPret = false; continue; }
+    est[m] = r.liste;
+    if (!detailM.find((x) => x.m === m)) detailM.push({ m, txt: !r.planning ? "estimé sur les salaires de base (pas de planning)" : r.nbBase ? `estimé d'après le planning (${r.nbBase} salarié${r.nbBase > 1 ? "s" : ""} pas encore au planning : salaire de base)` : "estimé d'après le planning", brut: r.liste.reduce((a, x) => a + x.b.brut, 0), estime: true });
+    else Object.assign(detailM.find((x) => x.m === m), { brut: r.liste.reduce((a, x) => a + x.b.brut, 0), estime: true });
+  }
+  const dntE = CAFAT.calculDNT(soc, annee, t, est, fiches, reprises);
+  const definitif = !dnt.moisManquants.length || avecRp;
+  const pay = dat.paiement, jRest = Math.round((new Date(dnt.limite) - new Date(today())) / 86400000);
+  const blocPay = `<div class="panel" style="border-left:4px solid ${pay ? "var(--ok)" : jRest < 0 ? "var(--bad)" : jRest <= 15 ? "var(--warn)" : "var(--line)"}">
+    <div class="row"><h2 class="grow">CAFAT à régler · ${t}${t === 1 ? "er" : "e"} trimestre ${annee}</h2>${pay ? `<span class="chip ok">Payée le ${frDate(pay.le)}</span>` : jRest < 0 ? `<span class="chip bad">En retard de ${-jRest} j</span>` : `<span class="chip ${jRest <= 15 ? "warn" : "info"}">À payer avant le ${frDate(dnt.limite)} · J-${jRest}</span>`}</div>
+    <div class="kpis">
+      <div class="kpi"><b>${estPret ? F(definitif ? dnt.total : dntE.total) : "…"} F</b><span>${definitif ? "Montant définitif (mois clôturés)" : "Montant estimé à ce jour"}</span></div>
+      <div class="kpi"><b>${estPret ? F(definitif ? dnt.totalBrut : dntE.totalBrut) : "…"} F</b><span>Masse salariale brute du trimestre</span></div>
+      <div class="kpi"><b>${frDate(dnt.limite)}</b><span>Date limite de déclaration et de paiement</span></div>
+    </div>
+    <p class="small" style="margin:0">${detailM.map((x) => `${moisLib(x.m).toLowerCase()} : ${x.txt}${x.brut ? ` (brut ${F(x.brut)} F)` : ""}`).join(" · ")}</p>
+    ${!definitif ? `<p class="small muted" style="margin:0">L'estimation se met à jour à chaque modification des plannings. Elle devient définitive quand les trois mois sont clôturés.</p>` : ""}
+    <div class="row" style="align-items:end;gap:10px;flex-wrap:wrap">
+      <label class="check" style="margin:0"><input type="checkbox" id="cf_paye" ${pay ? "checked" : ""}> <b>Payée</b></label>
+      <label class="small">Le<input type="date" id="cf_pay_le" value="${esc(pay ? pay.le : today())}" ${pay ? "disabled" : ""}></label>
+      <label class="small">Montant (F)<input id="cf_pay_mt" class="mt" inputmode="numeric" value="${fmtMt(pay ? pay.montant : (definitif ? dnt.total : dntE.total))}" ${pay ? "disabled" : ""} style="width:9em"></label>
+      <label class="small">Mode<select id="cf_pay_mode" ${pay ? "disabled" : ""}>${["Prélèvement", "Virement", "Carte", "Chèque"].map((m) => `<option ${pay && pay.mode === m ? "selected" : ""}>${m}</option>`).join("")}</select></label>
+      ${pay && pay.par ? `<span class="small muted">noté par ${esc(pay.par)}</span>` : ""}
+      ${pay && Math.abs(num(pay.montant) - dnt.total) > 1 && definitif ? `<span class="chip warn">écart de ${F(dnt.total - num(pay.montant))} F avec le montant définitif</span>` : ""}
+    </div>
+  </div>`;
+  v.innerHTML = `${blocPay}<div class="panel">${tete}
     <p class="small" style="margin:0">Période du ${frDate(debut)} au ${frDate(fin)} · à déclarer et payer au plus tard le <b>${frDate(dnt.limite)}</b>${enCours ? "" : ' <span class="chip">échéance passée</span>'} · mois clôturés : ${dnt.moisPresents.map((m) => moisLib(m).toLowerCase()).join(", ") || "aucun"}.</p>
     <p class="small muted" style="margin:0">${soc.cafat ? "Employeur immatriculé : la DNT se déclare et se paie en ligne sur l'espace Pro de la CAFAT. Reportez-y les montants ci-dessous ; le formulaire papier pré-rempli sert de brouillon ou de secours." : "Pas encore de numéro employeur : faites d'abord l'immatriculation (plus bas), puis utilisez le formulaire papier pré-rempli."}</p>
     <h3>Salariés</h3>
@@ -851,8 +905,16 @@ function lierCafat(v, key, dnt) {
   v.querySelectorAll(".cf-rp").forEach((i) => (i.onchange = () => { const r = dat.reprises[i.dataset.id] || (dat.reprises[i.dataset.id] = {}); r[i.dataset.f] = i.value === "" ? null : Number(i.value); render(); }));
   $("#cf_saveRp").onclick = async () => {
     const rp = {}; for (const [id, r] of Object.entries(dat.reprises)) if (Number(r.brut) || Number(r.heures)) rp[id] = { brut: Number(r.brut) || 0, heures: Number(r.heures) || 0 };
-    try { const le = new Date().toISOString(); await S.db.doc(`documents/dnt_${key}`).set({ societe: S.soc, type: "dnt", trimestre: key.split("_").pop(), reprises: rp, le }); dat.enregistre = le; toast("Reprises enregistrées."); render(); }
+    try { const le = new Date().toISOString(); await S.db.doc(`documents/dnt_${key}`).set({ societe: S.soc, type: "dnt", trimestre: key.split("_").pop(), reprises: rp, le, paiement: dat.paiement || null }); dat.enregistre = le; toast("Reprises enregistrées."); render(); }
     catch (e) { toast("Enregistrement refusé : " + (e.message || e.code)); }
+  };
+  const cp = $("#cf_paye");
+  if (cp) cp.onchange = async () => {
+    const paiement = cp.checked ? { le: $("#cf_pay_le").value || today(), montant: num($("#cf_pay_mt").value), mode: $("#cf_pay_mode").value, par: S.profil.nom || "", saisiLe: new Date().toISOString() } : null;
+    if (cp.checked && !paiement.montant) { cp.checked = false; toast("Indiquez le montant payé."); return; }
+    const rp = {}; for (const [id, r] of Object.entries(dat.reprises || {})) if (Number(r.brut) || Number(r.heures)) rp[id] = { brut: Number(r.brut) || 0, heures: Number(r.heures) || 0 };
+    try { await S.db.doc(`documents/dnt_${key}`).set({ societe: S.soc, type: "dnt", trimestre: key.split("_").pop(), reprises: rp, le: dat.enregistre || new Date().toISOString(), paiement }); dat.paiement = paiement; toast(paiement ? "Paiement CAFAT noté." : "Paiement CAFAT retiré."); render(); }
+    catch (e) { cp.checked = !cp.checked; toast("Enregistrement impossible : " + (e.message || e.code)); }
   };
   $("#cf_compl").onchange = (e) => (S.cf.complementaire = e.target.checked);
   lierCaseSigner();
@@ -1478,7 +1540,7 @@ async function demarrerSession(u) {
 }
 
 /* ---------- Démarrage ---------- */
-$("#selSoc").onchange = (e) => { S.facEdit = null; S.soc = e.target.value; store.set("paie.soc", S.soc); S.gest = { caisse: {}, charges: {}, charge: {} }; renderTabs(); resub(); };
+$("#selSoc").onchange = (e) => { S.facEdit = null; S.precCache = {}; S.soc = e.target.value; store.set("paie.soc", S.soc); S.gest = { caisse: {}, charges: {}, charge: {} }; renderTabs(); resub(); };
 $("#selMois").onchange = (e) => { if (!e.target.value) return; S.mois = e.target.value; store.set("paie.mois", S.mois); resub(); };
 $("#logout").onclick = sortir;
 $("#monMdp").onclick = () => ecranNouveauMdp("Changer mon mot de passe", () => { S.profil = null; S.sessionUid = null; S.sb.auth.getSession().then(({ data }) => data.session ? demarrerSession(data.session.user) : ecranConnexion()); });
