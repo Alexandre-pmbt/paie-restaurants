@@ -1725,7 +1725,7 @@ function lierCaisse(v, k, cx, tgc) {
   if (enEdition) {
     const c0 = enEdition, pose = (id, val) => { const i = $("#" + id); if (i) { i.value = val ?? ""; i.dataset.touche = "1"; } };
     pose("fac_four", c0.fournisseur); $("#fac_cat").value = c0.categorie || "autre"; $("#fac_cat").dataset.touche = "1"; $("#fac_cat").onchange({ target: $("#fac_cat") });
-    pose("fac_date", c0.date); pose("fac_ht", fmtMt(c0.ht)); pose("fac_ttc", c0.ttc ? fmtMt(c0.ttc) : ""); pose("fac_num", c0.numero); pose("fac_note", c0.note); pose("fac_ech", c0.echeance); const rg = $("#fac_pay"); if (rg) { const ep = etatPaiement(c0); rg.innerHTML = `<option>${esc(ep.txt)}</option>`; rg.disabled = true; rg.title = "Pour enregistrer ou corriger un paiement, utilisez le bouton « Payer » / « Paiements » dans la liste des factures"; }
+    pose("fac_date", c0.date); pose("fac_ht", fmtMt(c0.ht)); pose("fac_ttc", c0.ttc ? fmtMt(c0.ttc) : ""); pose("fac_num", c0.numero); pose("fac_note", c0.note); pose("fac_ech", c0.echeance); const rg = $("#fac_pay"); if (rg) { const lab = rg.closest("label"); lab.innerHTML = `Paiement<div class="row" style="gap:8px;align-items:center;min-height:38px">${htmlPaiement(c0, false)}<button type="button" class="ghost" id="fac_paymod">${etatPaiement(c0).etat === "payee" ? "Modifier le paiement" : "Marquer payée"}</button></div>`; $("#fac_payd_l").hidden = true; const majPay = () => { const d = $("#fac_paymod"); if (!d) return; d.previousElementSibling.outerHTML = htmlPaiement(c0, false); d.textContent = etatPaiement(c0).etat === "payee" ? "Modifier le paiement" : "Marquer payée"; }; $("#fac_paymod").onclick = () => ouvrirPaiement(c0, majPay); }
     if (c0.periodeDebut) pose("fac_deb", c0.periodeDebut); if (c0.periodeFin) pose("fac_fin", c0.periodeFin);
     $("#fac_stop").onclick = () => { S.facEdit = null; render(); };
     setTimeout(() => { const f0 = $("#facForm"); if (f0) f0.scrollIntoView({ behavior: "smooth", block: "center" }); }, 50);
@@ -1735,7 +1735,7 @@ function lierCaisse(v, k, cx, tgc) {
     if (enEdition) return enregistrerModifFacture(enEdition, b, f);
     const c = { societe: S.soc, fournisseur: $("#fac_four").value.trim(), categorie: $("#fac_cat").value, date: $("#fac_date").value,
       ht: num(ht.value), ttc: num(ttc.value) || null, numero: $("#fac_num").value.trim(), note: $("#fac_note").value.trim(), par: S.profil.nom || "", le: new Date().toISOString(), echeance: $("#fac_ech").value || null };
-    if ($("#fac_pay").value) { c.payee = true; c.paiements = [{ le: $("#fac_payd").value || c.date || today(), montant: num(ttc.value) || num(ht.value), mode: $("#fac_pay").value, ref: "indiquée payée au dépôt", par: S.profil.nom || "", saisiLe: new Date().toISOString() }]; }
+    if ($("#fac_pay") && $("#fac_pay").value) { c.payee = true; c.paiements = [{ le: $("#fac_payd").value || c.date || today(), montant: num(ttc.value) || num(ht.value), mode: $("#fac_pay").value, ref: "indiquée payée au dépôt", par: S.profil.nom || "", saisiLe: new Date().toISOString() }]; }
     if (!catVariable(c.categorie)) { c.periodeDebut = $("#fac_deb").value || `${S.mois}-01`; c.periodeFin = $("#fac_fin").value || finMoisDe(S.mois); if (c.periodeFin < c.periodeDebut) { toast("La fin de période précède le début."); return; } }
     if (!c.date || !c.ht) { toast("Indiquez au moins la date et le montant HT."); return; }
     const doublon = (S.gest.charges[S.soc] || []).find((x) => !x.annulee && x.fournisseur && x.fournisseur === c.fournisseur && ((c.numero && x.numero === c.numero) || (x.date === c.date && num(x.ht) === c.ht)));
@@ -1848,7 +1848,7 @@ function renderArchivesCompta(v) {
       <label class="check small"><input type="checkbox" id="arAnn" ${F0.annulees ? "checked" : ""}> Afficher les annulées</label>
     </div>
     <div class="tbl-wrap"><table><thead><tr><th>Date</th><th>Restaurant</th><th>Fournisseur</th><th>N°</th><th>Catégorie</th><th class="num">HT</th><th class="num">TTC</th><th>Paiement</th><th>Déposée par</th><th></th></tr></thead><tbody>
-    ${liste.map((c) => `<tr${c.annulee ? ' class="muted"' : ""}><td>${esc(frDate(c.date))}</td><td class="small">${esc(nomSoc(c.societe))}</td><td>${esc(c.fournisseur || "")}${c.annulee ? ' <span class="chip">annulée</span>' : ""}</td><td class="small">${esc(c.numero || "")}</td><td class="small">${esc(catLib(c.categorie))}</td><td class="num">${F(num(c.ht))}</td><td class="num">${c.ttc ? F(num(c.ttc)) : ""}</td><td>${c.annulee ? "" : htmlPaiement(c, false)}</td><td class="small">${esc(c.par || "")}<div class="muted">${esc(frDate((c.le || "").slice(0, 10)))}</div></td><td class="row" style="gap:6px;flex-wrap:nowrap">${c.fichier ? `<button class="link" data-arv="${esc(c.fichier)}">Ouvrir</button>` : '<span class="small muted">sans fichier</span>'}${c.annulee || S.compta ? "" : `<button class="link" data-are="${esc(c.id)}">Modifier</button>`}${peutSupprimerFacture(c) ? `<button class="link" data-arx="${esc(c.id)}">Supprimer</button>` : ""}${S.compta && !c.annulee ? `<button class="link" data-arq="${esc(c.id)}">Question</button>` : ""}</td></tr>`).join("") || `<tr><td colspan="10" class="muted">Aucune facture pour ces critères.</td></tr>`}
+    ${liste.map((c) => `<tr${c.annulee ? ' class="muted"' : ""}><td>${esc(frDate(c.date))}</td><td class="small">${esc(nomSoc(c.societe))}</td><td>${esc(c.fournisseur || "")}${c.annulee ? ' <span class="chip">annulée</span>' : ""}</td><td class="small">${esc(c.numero || "")}</td><td class="small">${esc(catLib(c.categorie))}</td><td class="num">${F(num(c.ht))}</td><td class="num">${c.ttc ? F(num(c.ttc)) : ""}</td><td>${c.annulee ? "" : htmlPaiement(c, !S.compta)}</td><td class="small">${esc(c.par || "")}<div class="muted">${esc(frDate((c.le || "").slice(0, 10)))}</div></td><td class="row" style="gap:6px;flex-wrap:nowrap">${c.fichier ? `<button class="link" data-arv="${esc(c.fichier)}">Ouvrir</button>` : '<span class="small muted">sans fichier</span>'}${c.annulee || S.compta ? "" : `<button class="link" data-are="${esc(c.id)}">Modifier</button>`}${peutSupprimerFacture(c) ? `<button class="link" data-arx="${esc(c.id)}">Supprimer</button>` : ""}${S.compta && !c.annulee ? `<button class="link" data-arq="${esc(c.id)}">Question</button>` : ""}</td></tr>`).join("") || `<tr><td colspan="10" class="muted">Aucune facture pour ces critères.</td></tr>`}
     <tr><td colspan="5"><b>Total (${liste.filter((c) => !c.annulee).length} facture(s))</b></td><td class="num"><b>${F(tot.ht)}</b></td><td class="num"><b>${F(tot.ttc)}</b></td><td colspan="3"></td></tr>
     </tbody></table></div>
     ${sansFichier ? `<p class="small muted" style="margin:0">${sansFichier} facture(s) sans fichier joint : pensez à les déposer pour votre comptable.</p>` : ""}
@@ -1860,6 +1860,7 @@ function renderArchivesCompta(v) {
   let tm; $("#arTxt").oninput = (e) => { clearTimeout(tm); tm = setTimeout(() => { maj("txt", e.target.value); const i = $("#arTxt"); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 350); };
   v.querySelectorAll("[data-arx]").forEach((b) => (b.onclick = () => { const c = S.arch.liste.find((x) => x.id === b.dataset.arx); if (c) ouvrirSuppressionFacture(c); }));
   v.querySelectorAll("[data-arq]").forEach((b) => (b.onclick = () => { const c = S.arch.liste.find((x) => x.id === b.dataset.arq); if (c) nouvelleDemande({ type: "facture", id: c.id, lib: `Facture ${c.fournisseur || ""} n° ${c.numero || "—"} du ${frDate(c.date)} (${F(montantFacture(c))} F)` }); }));
+  v.querySelectorAll("[data-pay]").forEach((b) => (b.onclick = () => ouvrirPaiement(((S.arch && S.arch.liste) || []).find((x) => x.id === b.dataset.pay))));
   v.querySelectorAll("[data-are]").forEach((b) => (b.onclick = () => {
     const c = (S.arch.liste || []).find((x) => x.id === b.dataset.are); if (!c) return;
     const mois = (c.periodeDebut && !catVariable(c.categorie) ? c.periodeDebut : c.date || S.mois).slice(0, 7);
@@ -3311,7 +3312,7 @@ function renderDettes(v) {
             <td>${S.admin && !S.dt.tous ? `<button class="link" data-dtps="${esc(f.cle)}">Enregistrer un paiement</button>` : ""}</td></tr>` : `<tr>${S.dt.tous ? `<td>${esc(socNom(x.c.societe))}</td>` : ""}<td>${esc(x.c.numero || "sans n°")}${x.c.fichier ? ` <button class="link" data-dtv="${esc(x.c.fichier)}">voir</button>` : ""}</td><td>${frDate(x.c.date)}</td>
             <td>${frDate(x.ech)}${x.retard > 0 ? ` <span class="chip bad">+${x.retard} j</span>` : ""}${x.c.echeance ? "" : '<div class="small muted">calculée</div>'}</td>
             <td class="num">${F(montantFacture(x.c))}</td><td class="num">${payeAu(x.c, jour) ? F(payeAu(x.c, jour)) : "—"}</td><td class="num"><b>${x.du ? F(x.du) : "—"}</b></td>
-            <td>${x.du ? (S.admin ? `<button class="link" data-dtp="${esc(x.c.id)}">Enregistrer un paiement</button>` : '<span class="chip warn">À payer</span>') : htmlPaiement(x.c, false)}</td></tr>`).join("")}
+            <td>${x.du ? (!S.compta ? `<button class="link" data-dtp="${esc(x.c.id)}">Enregistrer un paiement</button>` : '<span class="chip warn">À payer</span>') : htmlPaiement(x.c, !S.compta)}</td></tr>`).join("")}
         </tbody></table></td></tr>` : ""}`; }).join("")}
     </tbody></table></div>
     ${S.admin && !S.dt.tous ? `<div class="row" style="flex-wrap:wrap"><input id="dtNouv" placeholder="Nom du fournisseur à suivre" style="width:16em"><button id="dtAjF">+ Ajouter le fournisseur</button><span class="small muted">Un fournisseur suivi reste affiché même sans dette. Un fournisseur retiré réapparaît tant qu'il a des factures impayées.</span></div>` : ""}
@@ -3371,6 +3372,7 @@ function renderDettes(v) {
 
 Il reste ${F(f.du)} F de factures impayées : elles restent comptées et le fournisseur restera affiché tant qu'elles ne sont pas réglées.` : ""}`)) return;
     majSuivis(suivisDe(S.soc).filter((x) => x !== k), `${k} retiré des fournisseurs suivis.`); }));
+  v.querySelectorAll("[data-pay]").forEach((b) => (b.onclick = () => ouvrirPaiement(D.liste.find((c) => c.id === b.dataset.pay))));
   v.querySelectorAll("[data-dtp]").forEach((b) => (b.onclick = () => ouvrirPaiement(D.liste.find((c) => c.id === b.dataset.dtp))));
   const ok = $("#dt_ok"); if (ok) ok.onclick = async () => {
     const soc = S.dt.tous ? $("#dt_soc").value : S.soc, ttc = num($("#dt_ttc").value), ht = num($("#dt_ht").value) || ttc;
@@ -3383,7 +3385,8 @@ Il reste ${F(f.du)} F de factures impayées : elles restent comptées et le four
     catch (e) { toast("Ajout impossible : " + (e.message || e)); ok.disabled = false; }
   };
 }
-function ouvrirPaiement(c) {
+function ouvrirPaiement(c, apres) {
+  const rafraichir = () => (apres ? apres() : render());
   if (!c) return;
   const reste = Math.round(montantFacture(c) - payeAu(c));
   const dlg = document.createElement("div"); dlg.className = "modal-fond";
@@ -3393,15 +3396,19 @@ function ouvrirPaiement(c) {
       <label>Date du paiement<input id="pm_date" type="date" value="${today()}"></label>
       <label>Mode<select id="pm_mode">${MODES_PAIEMENT.map((m) => `<option>${m}</option>`).join("")}</select></label>
       <label>Référence<input id="pm_ref" placeholder="n° de chèque, virement…"></label></div>
-    ${(c.paiements || []).length ? `<div class="small"><b>Déjà enregistré</b>${c.paiements.map((p, i) => `<div class="row" style="gap:8px;align-items:center">${F(num(p.montant))} F le ${frDate(p.le)} · ${esc(p.mode || "mode non précisé")}${p.source === "releve" ? ' <span class="chip info">vu sur le relevé</span>' : ""}${p.par ? ` <span class="muted">par ${esc(p.par)}</span>` : ""}${S.admin ? ` <button class="link" data-pmx="${i}">Supprimer</button>` : ""}</div>`).join("")}</div>` : ""}
+    ${(c.paiements || []).length ? `<div class="small"><b>Déjà enregistré</b>${c.paiements.map((p, i) => `<div class="row" style="gap:8px;align-items:center">${F(num(p.montant))} F le ${frDate(p.le)} · <select data-pmm="${i}" style="width:auto;padding:2px 6px">${(p.mode && !MODES_PAIEMENT.includes(p.mode) ? [p.mode, ...MODES_PAIEMENT] : ["", ...MODES_PAIEMENT]).map((m) => `<option value="${esc(m)}" ${m === (p.mode || "") ? "selected" : ""}>${m ? esc(m) : "mode non précisé"}</option>`).join("")}</select>${p.source === "releve" ? ' <span class="chip info">vu sur le relevé</span>' : ""}${p.par ? ` <span class="muted">par ${esc(p.par)}</span>` : ""}${S.admin || !p.source ? ` <button class="link" data-pmx="${i}">Supprimer</button>` : ""}</div>`).join("")}</div>` : ""}
     <div class="row"><button class="primary" id="pm_ok">Enregistrer le paiement</button><button id="pm_ko">Annuler</button></div></div>`;
   document.body.appendChild(dlg);
   const fermer = () => dlg.remove(); dlg.querySelector("#pm_ko").onclick = fermer; dlg.onclick = (e) => { if (e.target === dlg) fermer(); };
   if (reste <= 1) { dlg.querySelector("#pm_mt").value = ""; }
+  dlg.querySelectorAll("[data-pmm]").forEach((sl) => (sl.onchange = async () => {
+    const paiements = (c.paiements || []).map((p, i) => (i === Number(sl.dataset.pmm) ? { ...p, mode: sl.value, modifieLe: new Date().toISOString(), modifiePar: S.profil.nom || "" } : p));
+    try { await S.db.doc("charges/" + c.id).update({ paiements }); c.paiements = paiements; toast("Mode de paiement modifié."); rafraichir(); } catch (e) { toast("Modification impossible : " + (e.message || e)); }
+  }));
   dlg.querySelectorAll("[data-pmx]").forEach((b) => (b.onclick = async () => {
     if (!confirm("Supprimer ce paiement ? La facture redeviendra à payer pour ce montant.")) return;
     const paiements = (c.paiements || []).filter((_, i) => i !== Number(b.dataset.pmx)), payee = paiements.length > 0 && paiements.reduce((a, p) => a + num(p.montant), 0) >= montantFacture(c) - 1;
-    try { await S.db.doc("charges/" + c.id).update({ paiements, payee }); c.paiements = paiements; c.payee = payee; fermer(); toast("Paiement supprimé."); render(); } catch (e) { toast("Suppression impossible : " + (e.message || e)); }
+    try { await S.db.doc("charges/" + c.id).update({ paiements, payee }); c.paiements = paiements; c.payee = payee; fermer(); toast("Paiement supprimé."); rafraichir(); } catch (e) { toast("Suppression impossible : " + (e.message || e)); }
   }));
   dlg.querySelector("#pm_ok").onclick = async () => {
     const mt = num(dlg.querySelector("#pm_mt").value), le = dlg.querySelector("#pm_date").value;
@@ -3409,7 +3416,7 @@ function ouvrirPaiement(c) {
     if (mt > reste + 1 && !confirm(`Le montant dépasse le reste dû (${F(reste)} F). Enregistrer quand même ?`)) return;
     const paiements = [...(c.paiements || []), { le, montant: mt, mode: dlg.querySelector("#pm_mode").value, ref: dlg.querySelector("#pm_ref").value.trim(), par: S.profil.nom || "", saisiLe: new Date().toISOString() }];
     const payee = paiements.reduce((a, p) => a + num(p.montant), 0) >= montantFacture(c) - 1;
-    try { await S.db.doc("charges/" + c.id).update({ paiements, payee }); c.paiements = paiements; c.payee = payee; fermer(); toast(payee ? "Facture soldée." : "Paiement partiel enregistré."); render(); }
+    try { await S.db.doc("charges/" + c.id).update({ paiements, payee }); c.paiements = paiements; c.payee = payee; fermer(); toast(payee ? "Facture soldée." : "Paiement partiel enregistré."); rafraichir(); }
     catch (e) { toast("Enregistrement impossible : " + (e.message || e)); }
   };
 }
