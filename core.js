@@ -223,6 +223,12 @@ const PAIE = (() => {
     if (v.oa && Number(v.oa.montant)) apres.push({ lib: v.oa.lib || "Opposition administrative", mt: -Number(v.oa.montant) });
     for (const a of v.autres || []) if (Number(a.montant)) apres.push({ lib: a.lib || "Retenue", mt: -Number(a.montant) });
     if (Number(v.acompte)) apres.push({ lib: "Acompte sur salaire", mt: -Number(v.acompte) });
+    /* Délégations sur salaire (ex. loyer versé directement à l'agence) : retenues sur le net et à virer au bénéficiaire */
+    for (const dl of s.delegations || []) {
+      if (!Number(dl.montant) || (dl.depuis && mois < dl.depuis) || (dl.jusqu && mois > dl.jusqu) || v.sansDelegation) continue;
+      apres.push({ lib: `Délégation sur salaire${dl.objet ? " - " + dl.objet : ""} (${dl.beneficiaire})`, mt: -Number(dl.montant) });
+      infos.push(`Délégation sur salaire : ${fmt(Number(dl.montant))} F à virer à ${dl.beneficiaire}${dl.ref ? ` (réf. « ${dl.ref} »)` : ""}${dl.echeance ? `, ${dl.echeance}` : ""}.`);
+    }
     const part = s.repasOfferts ? 0 : r(repas * soc.repasPct / 100);
     if (part) apres.push({ lib: `Repas - Part salarié ${soc.repasPct}%`, mt: -part });
     const nap = net + apres.reduce((a, x) => a + x.mt, 0);
